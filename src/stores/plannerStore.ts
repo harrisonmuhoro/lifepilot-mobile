@@ -1,0 +1,110 @@
+import { create } from 'zustand';
+import { getDatabase } from '../database/sqlite';
+import { TaskRepository } from '../features/planner/taskRepository';
+import { TaskService } from '../features/planner/taskService';
+import type {
+  Task,
+  TaskListOptions,
+  TaskListView,
+} from '../features/planner/types';
+import type {
+  TaskCreateRequest,
+  TaskUpdateRequest,
+} from '../schemas/taskSchemas';
+import { todayInNairobi } from '../utils/dates';
+import { logger } from '../utils/logger';
+
+const TAG = 'PlannerStore';
+
+let serviceInstance: TaskService | null = null;
+
+/** Lazily builds the service on the shared singleton DB connection. */
+const ensureService = async (): Promise<TaskService> => {
+  if (!serviceInstance) {
+    const db = await getDatabase();
+    serviceInstance = new TaskService(new TaskRepository(db));
+  }
+  return serviceInstance;
+};
+
+/** Test hook — injects a service (e.g. backed by the sqlite test adapter). */
+export const setPlannerServiceForTesting = (service: TaskService | null) => {
+  serviceInstance = service;
+};
+
+interface PlannerState {
+  tasks: Task[];
+  view: TaskListView;
+  isLoading: boolean;
+  isMutating: boolean;
+  error: string | null;
+  loadTasks: () => Promise<void>;
+  setView: (view: TaskListView) => Promise<void>;
+  createTask: (input: TaskCreateRequest) => Promise<Task>;
+  updateTask: (id: string, input: TaskUpdateRequest) => Promise<Task>;
+  completeTask: (id: string) => Promise<Task>;
+  reopenTask: (id: string) => Promise<Task>;
+  deleteTask: (id: string) => Promise<Task>;
+}
+
+const listOptions = (view: TaskListView): TaskListOptions => ({
+  view,
+  today: todayInNairobi(),
+});
+
+export const usePlannerStore = create<PlannerState>((set, get) => {
+  const refresh = async () => {
+    const service = await ensureService();
+    const tasks = await service.list(listOptions(get().view));
+    set({ tasks, error: null });
+  };
+
+  const mutate = async <T>(action: (service: TaskService) => Promise<T>) => {
+    set({ isMutating: true });
+    try {
+      const service = await ensureService();
+      const result = await action(service);
+      await refresh();
+      return result;
+    } finally {
+      set({ isMutating: false });
+    }
+  };
+
+  return {
+    tasks: [],
+    view: 'today',
+    isLoading: false,
+    isMutating: false,
+    error: null,
+
+    loadTasks: async () => {
+      set({ isLoading: true, error: null });
+      try {
+        await refresh();
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to load tasks';
+        logger.error(TAG, 'Failed to load tasks', err);
+        set({ error: message });
+      } finally {
+        set({ isLoading: false });
+      }
+    },
+
+    setView: async (view) => {
+      set({ view });
+      await get().loadTasks();
+    },
+
+    createTask: (input) => mutate((service) => service.create(input)),
+
+    updateTask: (id, input) => mutate((service) => service.update(id, input)),
+
+    completeTask: (id) => mutate((service) => service.complete(id)),
+
+    reopenTask: (id) => mutate((service) => service.reopen(id)),
+
+    deleteTask: (id) => mutate((service) => service.delete(id)),
+  };
+});
