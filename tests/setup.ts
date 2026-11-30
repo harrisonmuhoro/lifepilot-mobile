@@ -19,6 +19,25 @@ jest.mock('expo-splash-screen', () => ({
   hideAsync: jest.fn().mockResolvedValue(true),
 }));
 
+// Mock lucide-react-native icons — they ship untransformed ESM (.mjs) that
+// Jest cannot parse. Icons are presentational; tests assert on text/props.
+jest.mock('lucide-react-native', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { Text } =
+    jest.requireActual<typeof import('react-native')>('react-native');
+  const Icon = (props: { size?: number; color?: string }) =>
+    React.createElement(Text, { ...props, testID: 'mock-icon' }, 'icon');
+  return new Proxy(
+    { __esModule: true },
+    {
+      get: (target, prop) =>
+        prop === '__esModule'
+          ? true
+          : ((target as Record<string, unknown>)[prop as string] ?? Icon),
+    }
+  );
+});
+
 // Mock expo-constants
 jest.mock('expo-constants', () => ({
   expoConfig: {

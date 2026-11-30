@@ -1,34 +1,154 @@
-import { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { useCallback, useMemo } from 'react';
+import { View, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { CalendarCheck, Plus } from 'lucide-react-native';
 import { ScreenLayout } from '../../src/components/layout/ScreenLayout';
 import { Header } from '../../src/components/layout/Header';
 import { Card } from '../../src/components/common/Card';
 import { Text } from '../../src/components/common/Text';
 import { EmptyState } from '../../src/components/common/EmptyState';
+import { LoadingState } from '../../src/components/common/LoadingState';
+import { ErrorState } from '../../src/components/common/ErrorState';
+import { TaskRow } from '../../src/components/planner/TaskRow';
 import { useTheme } from '../../src/hooks/useTheme';
+import { usePlannerStore } from '../../src/stores/plannerStore';
+import { todayInNairobi } from '../../src/utils/dates';
+import type { TaskListView } from '../../src/features/planner/types';
 
-type FilterType = 'all' | 'today' | 'upcoming' | 'completed';
+type FilterType = TaskListView;
+
+const FILTERS: { key: FilterType; label: string }[] = [
+  { key: 'today', label: 'Today' },
+  { key: 'upcoming', label: 'Upcoming' },
+  { key: 'all', label: 'All Tasks' },
+  { key: 'completed', label: 'Completed' },
+];
+
+const EMPTY_COPY: Record<FilterType, { title: string; description: string }> = {
+  today: {
+    title: 'No tasks due today',
+    description: 'You are all caught up. Add a priority to structure your day.',
+  },
+  upcoming: {
+    title: 'Nothing scheduled',
+    description: 'No upcoming tasks with a due date. Plan ahead by adding one.',
+  },
+  all: {
+    title: 'No tasks yet',
+    description:
+      'Your planner is clean and organized. Add your first priority.',
+  },
+  completed: {
+    title: 'No completed tasks',
+    description: 'Tasks you finish will show up here.',
+  },
+};
 
 export default function PlannerScreen() {
   const { colors, spacing, borderRadius } = useTheme();
-  const [activeFilter, setActiveFilter] = useState<FilterType>('today');
+  const router = useRouter();
 
-  const filters: { key: FilterType; label: string }[] = [
-    { key: 'today', label: 'Today' },
-    { key: 'upcoming', label: 'Upcoming' },
-    { key: 'all', label: 'All Tasks' },
-    { key: 'completed', label: 'Completed' },
-  ];
+  const {
+    tasks,
+    view,
+    isLoading,
+    error,
+    loadTasks,
+    setView,
+    completeTask,
+    reopenTask,
+    deleteTask,
+  } = usePlannerStore();
+
+  const today = useMemo(() => todayInNairobi(), []);
+
+  // Reload whenever the tab regains focus (e.g. returning from task-form).
+  useFocusEffect(
+    useCallback(() => {
+      void loadTasks();
+    }, [loadTasks])
+  );
+
+  const openCreate = () => router.push('/task-form');
+  const openEdit = (id: string) =>
+    router.push({ pathname: '/task-form', params: { id } });
+
+  const handleDelete = (taskId: string, title: string) => {
+    Alert.alert(
+      'Delete task?',
+      `"${title}" will be removed from your planner.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void deleteTask(taskId).catch(() => {});
+          },
+        },
+      ]
+    );
+  };
+
+  const renderBody = () => {
+    if (isLoading) {
+      return <LoadingState message="Loading tasks..." />;
+    }
+    if (error) {
+      return (
+        <ErrorState
+          title="Could not load tasks"
+          message={error}
+          onRetry={() => void loadTasks()}
+        />
+      );
+    }
+    if (tasks.length === 0) {
+      const copy = EMPTY_COPY[view];
+      return (
+        <Card variant="default">
+          <EmptyState
+            icon={<CalendarCheck size={32} color={colors.primary} />}
+            title={copy.title}
+            description={copy.description}
+            actionTitle="Schedule New Task"
+            onAction={openCreate}
+          />
+        </Card>
+      );
+    }
+    return (
+      <View>
+        {tasks.map((task) => (
+          <TaskRow
+            key={task.id}
+            task={task}
+            today={today}
+            onPress={(t) => openEdit(t.id)}
+            onComplete={(t) => void completeTask(t.id).catch(() => {})}
+            onReopen={(t) => void reopenTask(t.id).catch(() => {})}
+            onDelete={(t) => handleDelete(t.id, t.title)}
+          />
+        ))}
+      </View>
+    );
+  };
 
   return (
-    <ScreenLayout scrollable>
+    <ScreenLayout
+      scrollable
+      refreshing={isLoading}
+      onRefresh={() => void loadTasks()}
+    >
       <Header
         title="Planner"
-        subtitle="Daily priorities & habit tracking"
+        subtitle="Daily priorities & tasks"
         rightAction={
           <TouchableOpacity
             activeOpacity={0.7}
+            onPress={openCreate}
+            accessibilityRole="button"
+            accessibilityLabel="Add task"
             style={[
               styles.actionButton,
               {
@@ -49,13 +169,16 @@ export default function PlannerScreen() {
           { paddingHorizontal: spacing.lg, marginVertical: spacing.md },
         ]}
       >
-        {filters.map((filter) => {
-          const isActive = activeFilter === filter.key;
+        {FILTERS.map((filter) => {
+          const isActive = view === filter.key;
           return (
             <TouchableOpacity
               key={filter.key}
               activeOpacity={0.7}
-              onPress={() => setActiveFilter(filter.key)}
+              onPress={() => void setView(filter.key)}
+              accessibilityRole="button"
+              accessibilityLabel={`Filter: ${filter.label}`}
+              accessibilityState={{ selected: isActive }}
               style={[
                 styles.filterChip,
                 {
@@ -84,17 +207,23 @@ export default function PlannerScreen() {
         })}
       </View>
 
-      {/* Main Content Area */}
-      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.md }}>
-        <Card variant="default">
-          <EmptyState
-            icon={<CalendarCheck size={32} color={colors.primary} />}
-            title="No Tasks Scheduled"
-            description="Your planner is clean and organized. Add your first priority to structure your day."
-            actionTitle="Schedule New Task"
-            onAction={() => {}}
-          />
-        </Card>
+      {/* Task count for the active filter */}
+      {!isLoading && !error && (
+        <Text
+          variant="caption"
+          color="secondary"
+          style={{
+            paddingHorizontal: spacing.lg,
+            marginBottom: spacing.xs,
+          }}
+        >
+          {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
+        </Text>
+      )}
+
+      {/* Task list */}
+      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
+        {renderBody()}
       </View>
     </ScreenLayout>
   );

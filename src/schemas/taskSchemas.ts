@@ -46,6 +46,8 @@ export type TaskFormData = z.infer<typeof taskSchema>;
 export const taskCreateSchema = z.object(taskFields).strict();
 
 export type TaskCreateInput = z.infer<typeof taskCreateSchema>;
+/** Caller-facing create payload — `priority` optional (schema defaults it). */
+export type TaskCreateRequest = z.input<typeof taskCreateSchema>;
 
 /**
  * Update input: partial field changes only. IDs, status, sync flags,
@@ -71,3 +73,5 @@ export const taskUpdateSchema = z
   });
 
 export type TaskUpdateInput = z.infer<typeof taskUpdateSchema>;
+/** Caller-facing update payload — all fields optional. */
+export type TaskUpdateRequest = z.input<typeof taskUpdateSchema>;
