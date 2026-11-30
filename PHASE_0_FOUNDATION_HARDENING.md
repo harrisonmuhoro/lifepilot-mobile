@@ -1,6 +1,6 @@
 # Phase 0 — Foundation Hardening Specification
 
-**Status:** In progress — all work items verified locally; awaiting green CI on latest commit to close the phase gate.
+**Status:** Complete — all work items verified; CI green on `main` (commit `deb6d79`).
 **Depends on:** Nothing (hardens the existing foundation)
 **Unblocks:** Phase 1 (Local Planner & Task Engine)
 
@@ -96,7 +96,7 @@ Data-driven already: Home's `SQLite v{currentVersion}` badge (from `useDatabase`
 - [x] Migration 002 preserves historical currencies verbatim; NULL preserved as explicitly unknown; KES applies only to new records (column `DEFAULT 'KES'`).
 - [x] Migration tests cover fresh install, v1→v3, and v2→v3 upgrade paths (15 tests passing).
 - [x] Migration 003 added as the corrective checkpoint; limitation documented in migration header.
-- [x] `npm run typecheck`, `lint`, `format:check`, `test:ci` all pass locally (99 tests). CI confirmation pending on latest push.
+- [x] `npm run typecheck`, `lint`, `format:check`, `test:ci` all pass; CI green on `main` (`deb6d79`).
 - [x] Dependency diff reviewed: `@expo/config-plugins`, `better-sqlite3` + types (test harness), lodash pin corrected to published `4.17.21` — all justified.
 - [x] Demo mode verified: `enterDemoMode()` makes zero API calls; only SecureStore writes + local state.
 - [x] SecureStore failure propagation implemented and tested.

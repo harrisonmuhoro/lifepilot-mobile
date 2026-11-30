@@ -6,7 +6,7 @@ Approved phased development plan for LifePilot Mobile (`lifepilot-mobile`). Each
 
 ---
 
-## Phase 0 — Foundation Hardening
+## Phase 0 — Foundation Hardening ✅ Complete
 
 Stabilize what exists before feature expansion.
 
