@@ -34,7 +34,7 @@ Stabilize what exists before feature expansion.
 - Local SQLite repository and validation.
 - Fully offline operation.
 
-**Status:** In progress — increment 1.1 (task data foundation) merged via PR #1; 1.2's service-layer scope verified as already covered by 1.1 tests; next work is 1.3 Planner interface; 1.4 and exit verification pending.
+**Status:** In progress — 1.1 task engine merged (PR #1); 1.2 covered by 1.1 tests; 1.3 Planner interface merged (PR #4); remaining: 1.4 recurrence/reminders (gated on behavior definitions) and exit verification.
 
 **Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows (covered by 1.1 service-layer tests — no separate build) → 1.3 Planner interface → 1.4 recurrence/reminders (after behavior definitions and explicit scope approval) → exit verification. Habits and goals are outside Phase 1.
 

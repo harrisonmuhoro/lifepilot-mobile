@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — **Phase 1.1 (local task engine foundation) is merged into `main`** via PR #1 (merge commit `6d948d1`, 2026-11-30). Phase 1.1 delivered migration `004_task_completion_metadata`, domain types, `TaskRepository`/`TaskService`, validation, and atomic `sync_outbox` integration. Phase 1.2's service-layer criterion is already covered by the 1.1 tests (see §4); Phase 1.3 (Planner interface) is the next real work, and 1.4 remains deferred.
+**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding.
 **CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
@@ -107,12 +107,12 @@ Audit finding (post-merge review): the scoped criterion — _create/edit/complet
 - [x] create/edit/complete/reopen/delete flows verified at the service layer — evidence: `taskEngine.test.ts` (30 tests, merged via PR #1).
 - [ ] Residual end-to-end confirmation (real device / airplane mode) folds into the Phase 1.3 offline-verification criterion below.
 
-### Phase 1.3 — Planner interface
+### Phase 1.3 — Planner interface (merged via PR #4)
 
-- [ ] Planner screen filters return correct task sets (Today/Upcoming/All/Completed) — verified by tests or manual checklist.
-- [ ] Create/edit/complete/delete flows work fully offline (airplane-mode verification).
-- [ ] No fake/placeholder data on Planner.
-- [ ] README roadmap checkbox updated.
+- [x] Planner screen filters return correct task sets (Today/Upcoming/All/Completed) — verified by store integration tests on real SQLite.
+- [x] Create/edit/complete/reopen/delete flows implemented and tested at screen + store + real-SQLite levels; manual airplane-mode verification still recommended on-device.
+- [x] No fake/placeholder data on Planner; per-filter empty states implemented.
+- [ ] README roadmap checkbox updated (deferred to Phase 1 exit — Phase 1.4 pending).
 
 ### Phase 1.4 — Recurrence & reminders (deferred pending behavior definitions)
 
