@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — Phase 1.1 (local task engine foundation) implemented on `feature/phase-1.1-task-engine`, pending PR review and green CI.
+**Status:** In progress — Phase 1.1 (local task engine foundation) implemented on `feature/phase-1.1-task-engine`, PR #1 open with green CI, pending review/merge.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
 
@@ -41,13 +41,13 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 
 Historical migrations are immutable; all changes go in a new numbered migration. **Migration `003` is already taken** by `transaction_currency_integrity` (Phase 0.1) — Planner's schema changes must use `004` (or the next free version at implementation time; check `src/database/migrations/index.ts`).
 
-Minimum additions to `tasks`:
+Schema additions are delivered **per increment**:
 
-- `completed_at TEXT NULL` — timestamp of completion (enables streaks/completion-rate analytics later).
-- Recurrence support: decide between (a) `recurrence_rule TEXT NULL` (RRULE-lite or custom enum: `daily|weekly|monthly` + interval) vs (b) deferred to a later phase. **Recommendation:** include a simple `recurrence` TEXT column now (`none|daily|weekly|monthly`) plus `recurrence_interval INTEGER DEFAULT 1` to avoid a second migration; full RRULE can come later.
-- Optional: `reminder_at TEXT NULL` for local notifications groundwork (expo-notifications already a dependency). Can defer if it expands scope.
+- **Phase 1.1 (done):** `completed_at TEXT NULL` — timestamp of completion (enables streaks/completion-rate analytics later). Delivered via migration `004_task_completion_metadata`.
+- **Phase 1.4 (deferred):** recurrence. **Approved decision:** no recurrence columns in Phase 1.1. Recurrence (`recurrence_rule`/`recurrence` + interval) and `reminder_at` are deferred until occurrence-history and reminder behavior are explicitly defined. Do not add them speculatively — a second migration can add them later without cost.
+- **Out of scope for all of Phase 1:** time-of-day columns — revisit in Phase 5 (time allocation).
 
-Keep `due_date` as `YYYY-MM-DD`; do not add time-of-day unless required — revisit in Phase 5 (time allocation).
+Keep `due_date` as `YYYY-MM-DD`.
 
 ### 3.2 Domain & data layer
 
@@ -56,7 +56,7 @@ New module `src/features/planner/`:
 - `types.ts` — `Task` domain type (camelCase), mapping to/from snake_case rows.
 - `taskRepository.ts` — `TaskRepository` class following the `SyncOutboxRepository` constructor-injected `SQLiteDatabase` pattern:
   - `create`, `update`, `complete`, `reopen`, `delete` (soft delete via `deleted_at`), `list(filter)`, `getById`.
-  - Every mutation writes the entity change **and** enqueues a `sync_outbox` record (`entity_type='task'`, `operation='create|update|delete'`) inside `withTransaction` so local write + outbox enqueue are atomic.
+  - Every mutation writes the entity change **and** enqueues a `sync_outbox` record (`entity_type='task'`, `operation='CREATE|UPDATE|DELETE'`) inside `withTransaction` so the read, write and enqueue are atomic.
   - Mark `synced = 0` on local mutation.
 - `taskService.ts` or store — thin orchestration; UI never touches SQL directly.
 
@@ -67,7 +67,9 @@ Validation: all inputs through `taskSchema` (Zod) before repository calls; exten
 - New Zustand store `src/stores/plannerStore.ts` (or `src/features/planner/store.ts`) for UI state: active filter, loading/error, optimistic task list.
 - Local task list is **not** TanStack Query territory (it's local-first, not server cache); Query integration comes in Phase 3.
 
-### 3.4 UI (`app/(tabs)/planner.tsx` + new screens)
+### 3.4 UI (`app/(tabs)/planner.tsx` + new screens) — Phase 1.3 scope
+
+> This section describes Phase 1.3 work. Phase 1.1 delivered only the domain/data layer; the Planner screen remains unwired until 1.3.
 
 - Wire the header `+` button and `EmptyState` action to open a create-task sheet/screen.
 - Task list rendering per active filter:
@@ -76,25 +78,46 @@ Validation: all inputs through `taskSchema` (Zod) before repository calls; exten
   - **All Tasks** — all non-deleted, non-archived.
   - **Completed** — `status='completed'` (optionally within a recent window).
 - Task row: title, priority badge, due date, complete checkbox (tap → `complete()`), swipe or long-press → edit/delete (match existing component conventions; no new gesture libs without justification).
-- Create/Edit screen (`app/(tabs)/planner/` sub-route or modal per Expo Router conventions): title, description, priority selector, due date picker, recurrence selector.
+- Create/Edit screen (`app/(tabs)/planner/` sub-route or modal per Expo Router conventions): title, description, priority selector, due date picker. (Recurrence selector deferred to Phase 1.4.)
 - Date handling: all dates via `Africa/Nairobi` local day boundaries; store `YYYY-MM-DD` derived from local time, never UTC-shifted.
 - Empty states remain for genuinely empty filters; no placeholder/fake data anywhere.
 
 ### 3.5 Habits
 
-Habits are in the pillar but have no schema. **Phase 1 decision:** either (a) implement a minimal `habits` table + daily check-off now, or (b) explicitly defer to Phase 6 (behavioral intelligence) and record the deferral in this spec. Recommendation: **defer** — habits without goals/insights add little standalone value and expand Phase 1 significantly.
+Habits are in the pillar but have no schema. **Approved decision: deferred to Phase 6** (behavioral intelligence). Habits without goals/insights add little standalone value and would expand Phase 1 significantly. No habit tables or check-off logic in any Phase 1 increment.
 
 ## 4. Acceptance Criteria
 
-- [ ] Migration `004` adds required columns; fresh install and upgrade paths tested.
-- [ ] `TaskRepository` CRUD + soft delete covered by unit tests (better-sqlite3 test harness already in devDependencies).
-- [ ] Every mutation enqueues a `sync_outbox` row atomically; outbox payload contains full entity snapshot.
-- [ ] All inputs validated by Zod; invalid input rejected before DB write.
-- [ ] Planner screen: filters return correct task sets (Today/Upcoming/All/Completed) with tests or verified manual checklist.
+Criteria are grouped by increment. An increment is complete only when its own criteria pass **and** CI is green on its PR.
+
+### Phase 1.1 — Task data foundation (PR #1)
+
+- [x] Migration `004` adds `completed_at`; fresh install and upgrade paths tested; historical migrations unchanged.
+- [x] `TaskRepository` CRUD + complete/reopen/soft delete covered by unit tests on real SQLite (better-sqlite3 harness).
+- [x] Every mutation enqueues a `sync_outbox` row atomically inside one transaction; payload contains the full camelCase task snapshot (schema-versioned).
+- [x] All inputs validated by Zod before DB write; calendar-valid dates; strict create/update schemas.
+- [x] Rollback proven with real SQLite for all five mutation paths (create, update, complete, reopen, delete).
+- [x] `typecheck`, `lint`, `format:check`, `test:ci` pass; CI green on PR.
+
+### Phase 1.2 — Task workflows
+
+- [ ] create/edit/complete/reopen/delete flows verified end-to-end at the service layer.
+
+### Phase 1.3 — Planner interface
+
+- [ ] Planner screen filters return correct task sets (Today/Upcoming/All/Completed) — verified by tests or manual checklist.
 - [ ] Create/edit/complete/delete flows work fully offline (airplane-mode verification).
 - [ ] No fake/placeholder data on Planner.
-- [ ] `typecheck`, `lint`, `format:check`, `test:ci` pass.
 - [ ] README roadmap checkbox updated.
+
+### Phase 1.4 — Recurrence & reminders (deferred pending behavior definitions)
+
+- [ ] Recurrence occurrence-history model defined and documented before implementation.
+- [ ] Reminder behavior defined before `reminder_at`/notification scheduling is added.
+
+### Phase-level (all increments)
+
+- [ ] `typecheck`, `lint`, `format:check`, `test:ci` pass on every PR.
 
 ## 5. Out of Scope
 
