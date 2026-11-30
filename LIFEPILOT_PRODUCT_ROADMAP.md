@@ -30,9 +30,11 @@ Stabilize what exists before feature expansion.
 - Task creation, editing, completion, deletion.
 - Priority, status, due dates, filtering.
 - Today / Upcoming / All / Completed views.
-- Recurring tasks and reminders.
+- Recurring tasks and reminders (deferred to Phase 1.4, after occurrence-history and reminder behavior are explicitly defined).
 - Local SQLite repository and validation.
 - Fully offline operation.
+
+**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows → 1.3 Planner interface → 1.4 recurrence/reminders → exit verification. Habits and goals are outside Phase 1.
 
 **Exit condition:** A user can manage daily responsibilities without internet access.
 

@@ -21,6 +21,7 @@ export const isoDateSchema = z
 const taskFields = {
   title: z
     .string()
+    .trim()
     .min(1, 'Task title is required')
     .max(120, 'Title cannot exceed 120 characters'),
   description: z
@@ -54,7 +55,13 @@ export type TaskCreateInput = z.infer<typeof taskCreateSchema>;
 export const taskUpdateSchema = z
   .object({
     title: taskFields.title.optional(),
-    description: taskFields.description,
+    // Nullable so callers can explicitly clear a description to null,
+    // matching the nullable domain model.
+    description: z
+      .string()
+      .max(1000, 'Description cannot exceed 1000 characters')
+      .nullable()
+      .optional(),
     priority: taskPriorityEnum.optional(),
     dueDate: isoDateSchema.nullable().optional(),
   })

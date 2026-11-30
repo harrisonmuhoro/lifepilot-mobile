@@ -177,66 +177,68 @@ export class TaskRepository {
   async update(id: string, rawInput: TaskUpdateInput): Promise<Task> {
     const input = taskUpdateSchema.parse(rawInput);
 
-    const row = await this.requireMutableRow(id);
+    // Read, validate, mutate and enqueue inside ONE transaction so the
+    // outbox snapshot always reflects the state actually written — no
+    // read-then-write race window.
+    return withTransaction(this.db, async () => {
+      const row = await this.requireMutableRow(id);
 
-    const setClauses: string[] = [];
-    const params: (string | number | null)[] = [];
+      const setClauses: string[] = [];
+      const params: (string | number | null)[] = [];
 
-    const assign = (column: string, value: string | number | null) => {
-      setClauses.push(`${column} = ?`);
-      params.push(value);
-    };
+      const assign = (column: string, value: string | number | null) => {
+        setClauses.push(`${column} = ?`);
+        params.push(value);
+      };
 
-    if (input.title !== undefined) assign('title', input.title);
-    if (input.description !== undefined)
-      assign('description', input.description);
-    if (input.priority !== undefined) assign('priority', input.priority);
-    if (input.dueDate !== undefined) assign('due_date', input.dueDate);
+      if (input.title !== undefined) assign('title', input.title);
+      if (input.description !== undefined)
+        assign('description', input.description);
+      if (input.priority !== undefined) assign('priority', input.priority);
+      if (input.dueDate !== undefined) assign('due_date', input.dueDate);
 
-    const timestamp = nowIso();
-    assign('updated_at', timestamp);
-    assign('synced', 0);
+      const timestamp = nowIso();
+      assign('updated_at', timestamp);
+      assign('synced', 0);
 
-    const updated: Task = {
-      ...taskRowToDomain(row),
-      title: input.title ?? row.title,
-      description:
-        input.description !== undefined ? input.description : row.description,
-      priority: (input.priority ?? row.priority) as Task['priority'],
-      dueDate: input.dueDate !== undefined ? input.dueDate : row.due_date,
-      updatedAt: timestamp,
-      synced: false,
-    };
+      const updated: Task = {
+        ...taskRowToDomain(row),
+        title: input.title ?? row.title,
+        description:
+          input.description !== undefined ? input.description : row.description,
+        priority: (input.priority ?? row.priority) as Task['priority'],
+        dueDate: input.dueDate !== undefined ? input.dueDate : row.due_date,
+        updatedAt: timestamp,
+        synced: false,
+      };
 
-    await withTransaction(this.db, async () => {
       await this.db.runAsync(
         `UPDATE tasks SET ${setClauses.join(', ')} WHERE id = ?;`,
         [...params, id]
       );
       await this.enqueueTaskEvent('UPDATE', updated);
+      return updated;
     });
-
-    return updated;
   }
 
   async complete(id: string): Promise<Task> {
-    const row = await this.requireMutableRow(id);
+    return withTransaction(this.db, async () => {
+      const row = await this.requireMutableRow(id);
 
-    if (row.status === 'completed') {
-      // Idempotent: already completed — no duplicate outbox event.
-      return taskRowToDomain(row);
-    }
+      if (row.status === 'completed') {
+        // Idempotent: already completed — no duplicate outbox event.
+        return taskRowToDomain(row);
+      }
 
-    const timestamp = nowIso();
-    const completed: Task = {
-      ...taskRowToDomain(row),
-      status: 'completed',
-      completedAt: timestamp,
-      updatedAt: timestamp,
-      synced: false,
-    };
+      const timestamp = nowIso();
+      const completed: Task = {
+        ...taskRowToDomain(row),
+        status: 'completed',
+        completedAt: timestamp,
+        updatedAt: timestamp,
+        synced: false,
+      };
 
-    await withTransaction(this.db, async () => {
       await this.db.runAsync(
         `UPDATE tasks
          SET status = 'completed', completed_at = ?, updated_at = ?, synced = 0
@@ -244,29 +246,28 @@ export class TaskRepository {
         [timestamp, timestamp, id]
       );
       await this.enqueueTaskEvent('UPDATE', completed);
+      return completed;
     });
-
-    return completed;
   }
 
   async reopen(id: string): Promise<Task> {
-    const row = await this.requireMutableRow(id);
+    return withTransaction(this.db, async () => {
+      const row = await this.requireMutableRow(id);
 
-    if (row.status === 'pending' && row.completed_at === null) {
-      // Idempotent: already pending — no unnecessary outbox event.
-      return taskRowToDomain(row);
-    }
+      if (row.status === 'pending' && row.completed_at === null) {
+        // Idempotent: already pending — no unnecessary outbox event.
+        return taskRowToDomain(row);
+      }
 
-    const timestamp = nowIso();
-    const reopened: Task = {
-      ...taskRowToDomain(row),
-      status: 'pending',
-      completedAt: null,
-      updatedAt: timestamp,
-      synced: false,
-    };
+      const timestamp = nowIso();
+      const reopened: Task = {
+        ...taskRowToDomain(row),
+        status: 'pending',
+        completedAt: null,
+        updatedAt: timestamp,
+        synced: false,
+      };
 
-    await withTransaction(this.db, async () => {
       await this.db.runAsync(
         `UPDATE tasks
          SET status = 'pending', completed_at = NULL, updated_at = ?, synced = 0
@@ -274,30 +275,29 @@ export class TaskRepository {
         [timestamp, id]
       );
       await this.enqueueTaskEvent('UPDATE', reopened);
+      return reopened;
     });
-
-    return reopened;
   }
 
   async delete(id: string): Promise<Task> {
-    const row = await this.getRowIncludingDeleted(id);
-    if (!row) {
-      throw new Error(`Task not found: ${id}`);
-    }
-    if (row.deleted_at !== null) {
-      // Idempotent: already deleted — no duplicate outbox event.
-      return taskRowToDomain(row);
-    }
+    return withTransaction(this.db, async () => {
+      const row = await this.getRowIncludingDeleted(id);
+      if (!row) {
+        throw new Error(`Task not found: ${id}`);
+      }
+      if (row.deleted_at !== null) {
+        // Idempotent: already deleted — no duplicate outbox event.
+        return taskRowToDomain(row);
+      }
 
-    const timestamp = nowIso();
-    const deleted: Task = {
-      ...taskRowToDomain(row),
-      deletedAt: timestamp,
-      updatedAt: timestamp,
-      synced: false,
-    };
+      const timestamp = nowIso();
+      const deleted: Task = {
+        ...taskRowToDomain(row),
+        deletedAt: timestamp,
+        updatedAt: timestamp,
+        synced: false,
+      };
 
-    await withTransaction(this.db, async () => {
       await this.db.runAsync(
         `UPDATE tasks
          SET deleted_at = ?, updated_at = ?, synced = 0
@@ -305,8 +305,7 @@ export class TaskRepository {
         [timestamp, timestamp, id]
       );
       await this.enqueueTaskEvent('DELETE', deleted);
+      return deleted;
     });
-
-    return deleted;
   }
 }

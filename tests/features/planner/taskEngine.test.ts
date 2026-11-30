@@ -124,6 +124,16 @@ describe('Phase 1.1 — Local Task Engine', () => {
       expect(updated.dueDate).toBeNull();
     });
 
+    it('can clear the description with null', async () => {
+      const task = await service.create({
+        title: 'Described',
+        description: 'details',
+      });
+      expect(task.description).toBe('details');
+      const updated = await service.update(task.id, { description: null });
+      expect(updated.description).toBeNull();
+    });
+
     it('rejects updates to missing, deleted and archived tasks', async () => {
       await expect(service.update('nope', { title: 'x' })).rejects.toThrow(
         'Task not found'
@@ -327,9 +337,15 @@ describe('Phase 1.1 — Local Task Engine', () => {
       await expect(
         service.create({ title: 'ok', priority: 'critical' as never })
       ).rejects.toThrow();
+      await expect(service.create({ title: '   ' })).rejects.toThrow();
       await expect(
         service.create({ title: 'ok', status: 'completed' as never })
       ).rejects.toThrow();
+    });
+
+    it('trims whitespace around titles', async () => {
+      const task = await service.create({ title: '  padded  ' });
+      expect(task.title).toBe('padded');
     });
 
     it('rejects impossible calendar dates', async () => {
@@ -434,6 +450,64 @@ describe('Phase 1.1 — Local Task Engine', () => {
 
       const row = await service.getById(task.id);
       expect(row?.title).toBe('before'); // mutation rolled back
+      expect(outboxRows().map((r) => r.operation)).toEqual(['CREATE']);
+    });
+
+    it('rolls back completion when its outbox event fails', async () => {
+      const task = await service.create({ title: 'to complete' });
+
+      nativeDb.exec(`
+        CREATE TRIGGER fail_complete_outbox
+        BEFORE INSERT ON sync_outbox
+        WHEN NEW.entity_type = 'task' AND NEW.operation = 'UPDATE'
+        BEGIN SELECT RAISE(ABORT, 'forced complete outbox failure'); END;
+      `);
+
+      await expect(service.complete(task.id)).rejects.toThrow();
+
+      const row = await service.getById(task.id);
+      expect(row?.status).toBe('pending'); // completion rolled back
+      expect(row?.completedAt).toBeNull();
+      expect(outboxRows().map((r) => r.operation)).toEqual(['CREATE']);
+    });
+
+    it('rolls back reopening when its outbox event fails', async () => {
+      const task = await service.create({ title: 'to reopen' });
+      await service.complete(task.id);
+
+      nativeDb.exec(`
+        CREATE TRIGGER fail_reopen_outbox
+        BEFORE INSERT ON sync_outbox
+        WHEN NEW.entity_type = 'task' AND NEW.operation = 'UPDATE'
+        BEGIN SELECT RAISE(ABORT, 'forced reopen outbox failure'); END;
+      `);
+
+      await expect(service.reopen(task.id)).rejects.toThrow();
+
+      const row = await service.getById(task.id);
+      expect(row?.status).toBe('completed'); // reopen rolled back
+      expect(row?.completedAt).not.toBeNull();
+      expect(outboxRows().map((r) => r.operation)).toEqual([
+        'CREATE',
+        'UPDATE',
+      ]);
+    });
+
+    it('rolls back soft delete when its outbox event fails', async () => {
+      const task = await service.create({ title: 'to delete' });
+
+      nativeDb.exec(`
+        CREATE TRIGGER fail_delete_outbox
+        BEFORE INSERT ON sync_outbox
+        WHEN NEW.entity_type = 'task' AND NEW.operation = 'DELETE'
+        BEGIN SELECT RAISE(ABORT, 'forced delete outbox failure'); END;
+      `);
+
+      await expect(service.delete(task.id)).rejects.toThrow();
+
+      const row = await service.getById(task.id);
+      expect(row).not.toBeNull(); // still retrievable — not deleted
+      expect(row?.deletedAt).toBeNull();
       expect(outboxRows().map((r) => r.operation)).toEqual(['CREATE']);
     });
   });

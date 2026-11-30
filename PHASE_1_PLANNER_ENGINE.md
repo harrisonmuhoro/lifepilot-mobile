@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** Not started
+**Status:** In progress — Phase 1.1 (local task engine foundation) implemented on `feature/phase-1.1-task-engine`, pending PR review and green CI.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
 
@@ -20,13 +20,20 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 - `app/(tabs)/planner.tsx` — filter chips (Today / Upcoming / All Tasks / Completed) and empty state; **Add Task button and empty-state action are not wired** (`onAction={() => {}}`).
 - `withTransaction`, `generateUUID`, `getDatabase` helpers.
 
-**Gaps:**
+**Delivered in Phase 1.1** (`feature/phase-1.1-task-engine`):
 
-- No `src/features/planner/` module, no `TaskRepository`, no task store.
-- No task screens (create/edit), no task list UI.
-- Schema lacks: `completed_at`, time-of-day, recurrence fields, habit linkage. `due_date` is date-only `YYYY-MM-DD`.
-- Tasks do not enqueue outbox records yet.
-- No habit model at all (habits are named in the pillar but have no schema).
+- `src/features/planner/` — `types.ts`, `taskRepository.ts`, `taskService.ts`.
+- Migration `004_task_completion_metadata` adds `completed_at`; historical migrations untouched.
+- CRUD + complete/reopen/soft-delete with atomic `sync_outbox` enqueue (uppercase `CREATE|UPDATE|DELETE`, full camelCase task snapshot, schema-versioned payload).
+- Deterministic Today/Upcoming/All/Completed filters with caller-supplied local date.
+- Calendar-valid `YYYY-MM-DD` validation; strict create/update schemas (no status on create; partial updates reject empty payloads and immutable fields).
+
+**Remaining gaps:**
+
+- No task screens (create/edit), no wired task list UI, no planner store.
+- Schema lacks: time-of-day, recurrence fields, habit linkage. `due_date` is date-only `YYYY-MM-DD`.
+- Recurrence and reminders deferred to Phase 1.4 pending explicit behavior definitions.
+- No habit model at all (habits are named in the pillar but have no schema; deferred to Phase 6).
 
 ## 3. Scope
 
