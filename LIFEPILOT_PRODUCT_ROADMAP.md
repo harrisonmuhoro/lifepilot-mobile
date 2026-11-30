@@ -34,7 +34,9 @@ Stabilize what exists before feature expansion.
 - Local SQLite repository and validation.
 - Fully offline operation.
 
-**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows → 1.3 Planner interface → 1.4 recurrence/reminders → exit verification. Habits and goals are outside Phase 1.
+**Status:** In progress — increment 1.1 (task data foundation) merged via PR #1; increments 1.2–1.4 and exit verification not started.
+
+**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows → 1.3 Planner interface → 1.4 recurrence/reminders (after behavior definitions and explicit scope approval) → exit verification. Habits and goals are outside Phase 1.
 
 **Exit condition:** A user can manage daily responsibilities without internet access.
 
