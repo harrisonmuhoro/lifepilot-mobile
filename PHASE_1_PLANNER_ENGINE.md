@@ -79,7 +79,7 @@ Habits are in the pillar but have no schema. **Phase 1 decision:** either (a) im
 
 ## 4. Acceptance Criteria
 
-- [ ] Migration 003 adds required columns; fresh install and upgrade paths tested.
+- [ ] Migration `004` adds required columns; fresh install and upgrade paths tested.
 - [ ] `TaskRepository` CRUD + soft delete covered by unit tests (better-sqlite3 test harness already in devDependencies).
 - [ ] Every mutation enqueues a `sync_outbox` row atomically; outbox payload contains full entity snapshot.
 - [ ] All inputs validated by Zod; invalid input rejected before DB write.
