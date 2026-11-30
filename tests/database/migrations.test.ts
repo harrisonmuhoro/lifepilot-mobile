@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import {
   runMigrations,
   getAppliedMigrations,
@@ -6,55 +5,10 @@ import {
 import { migration001 } from '../../src/database/migrations/001_initial_schema';
 import { migration002 } from '../../src/database/migrations/002_convert_transaction_amounts_to_minor_units';
 import { migration003 } from '../../src/database/migrations/003_transaction_currency_integrity';
+import { migration004 } from '../../src/database/migrations/004_task_completion_metadata';
 import { Migration } from '../../src/types/database';
 import type { SQLiteDatabase } from 'expo-sqlite';
-
-/**
- * Creates a real SQLite database instance backed by better-sqlite3
- * and wraps it to conform to the Expo SQLiteDatabase interface.
- */
-function createRealSQLiteAdapter(filePath: string = ':memory:'): {
-  expoDb: SQLiteDatabase;
-  nativeDb: InstanceType<typeof Database>;
-} {
-  const nativeDb = new Database(filePath);
-  nativeDb.pragma('journal_mode = WAL');
-  nativeDb.pragma('foreign_keys = ON');
-
-  const expoDb: SQLiteDatabase = {
-    execAsync: async (sql: string): Promise<void> => {
-      nativeDb.exec(sql);
-    },
-    getAllAsync: async <T>(
-      sql: string,
-      params: unknown[] = []
-    ): Promise<T[]> => {
-      const stmt = nativeDb.prepare(sql);
-      return stmt.all(...params) as T[];
-    },
-    getFirstAsync: async <T>(
-      sql: string,
-      params: unknown[] = []
-    ): Promise<T | null> => {
-      const stmt = nativeDb.prepare(sql);
-      const row = stmt.get(...params);
-      return (row as T) ?? null;
-    },
-    runAsync: async (sql: string, params: unknown[] = []) => {
-      const stmt = nativeDb.prepare(sql);
-      const info = stmt.run(...params);
-      return {
-        lastInsertRowId: Number(info.lastInsertRowid),
-        changes: info.changes,
-      };
-    },
-    closeAsync: async () => {
-      nativeDb.close();
-    },
-  } as unknown as SQLiteDatabase;
-
-  return { expoDb, nativeDb };
-}
+import { createRealSQLiteAdapter } from '../helpers/sqliteAdapter';
 
 describe('Database Migration Runner & Real SQLite Integration Tests', () => {
   describe('Migration Runner Safeguards', () => {
@@ -550,6 +504,112 @@ describe('Database Migration Runner & Real SQLite Integration Tests', () => {
         .prepare('SELECT amount_minor, currency FROM transactions WHERE id = ?')
         .get('tx_down') as { amount_minor: number; currency: string };
       expect(row).toEqual({ amount_minor: 2500, currency: 'EUR' });
+    });
+  });
+
+  describe('Migration 004 — Task Completion Metadata (Phase 1.1)', () => {
+    const ALL_MIGRATIONS = [
+      migration001,
+      migration002,
+      migration003,
+      migration004,
+    ];
+
+    it('applies migrations 001-004 on a fresh database and adds completed_at', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(4);
+
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(4);
+      expect(applied[3]?.version).toBe(4);
+      expect(applied[3]?.name).toBe('task_completion_metadata');
+
+      const tableInfo = nativeDb
+        .prepare("PRAGMA table_info('tasks')")
+        .all() as { name: string; type: string }[];
+      const completedAtCol = tableInfo.find((c) => c.name === 'completed_at');
+      expect(completedAtCol?.type).toBe('TEXT');
+    });
+
+    it('upgrades a v3 database preserving existing tasks with completed_at NULL', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      // Bring DB to v3 state
+      await runMigrations(expoDb, [migration001, migration002, migration003]);
+
+      // Insert pre-existing tasks (completed_at column does not exist yet)
+      nativeDb
+        .prepare(
+          `INSERT INTO tasks (id, title, description, status, priority, due_date, synced, created_at, updated_at, deleted_at)
+           VALUES
+             ('task_1', 'Write report', 'Q4 report', 'pending', 'high', '2026-12-05', 0, '2026-11-01T08:00:00Z', '2026-11-01T08:00:00Z', NULL),
+             ('task_2', 'Pay rent', NULL, 'completed', 'urgent', '2026-11-01', 1, '2026-10-01T08:00:00Z', '2026-11-01T09:00:00Z', NULL)`
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(4);
+
+      const rows = nativeDb
+        .prepare(
+          'SELECT id, title, status, priority, due_date, synced, completed_at, deleted_at FROM tasks ORDER BY id'
+        )
+        .all() as {
+        id: string;
+        title: string;
+        status: string;
+        priority: string;
+        due_date: string;
+        synced: number;
+        completed_at: string | null;
+        deleted_at: string | null;
+      }[];
+
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        id: 'task_1',
+        title: 'Write report',
+        status: 'pending',
+        priority: 'high',
+        due_date: '2026-12-05',
+        synced: 0,
+        completed_at: null,
+        deleted_at: null,
+      });
+      expect(rows[1]).toMatchObject({
+        id: 'task_2',
+        status: 'completed',
+        synced: 1,
+        completed_at: null,
+      });
+    });
+
+    it('is idempotent: re-running all migrations after v4 changes nothing', async () => {
+      const { expoDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, ALL_MIGRATIONS);
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(4);
+
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(4);
+    });
+
+    it('migration 004 down drops the completed_at column', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, ALL_MIGRATIONS);
+
+      if (migration004.down) {
+        await migration004.down(expoDb);
+      }
+
+      const tableInfo = nativeDb
+        .prepare("PRAGMA table_info('tasks')")
+        .all() as { name: string }[];
+      expect(tableInfo.map((c) => c.name)).not.toContain('completed_at');
     });
   });
 });
