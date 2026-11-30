@@ -101,7 +101,7 @@ lifepilot-mobile/
 
 ### Prerequisites
 
-- **Node.js**: v20+ or v24+ (download from [nodejs.org](https://nodejs.org))
+- **Node.js**: v26+ (download from [nodejs.org](https://nodejs.org))
 - **npm**: v10+ (bundled with Node.js)
 - **Android Studio**: Ladybug / Meerkat or later with Android SDK 34+
 - **Android Emulator**: An active AVD (e.g., Medium Phone API 37) created in Device Manager
