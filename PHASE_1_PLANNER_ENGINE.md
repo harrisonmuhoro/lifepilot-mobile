@@ -1,6 +1,7 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — Phase 1.1 (local task engine foundation) implemented on `feature/phase-1.1-task-engine`, PR #1 open with green CI, pending review/merge.
+**Status:** In progress — **Phase 1.1 (local task engine foundation) is merged into `main`** via PR #1 (merge commit `6d948d1`, 2026-11-30). Phase 1.1 delivered migration `004_task_completion_metadata`, domain types, `TaskRepository`/`TaskService`, validation, and atomic `sync_outbox` integration. Phase 1.2–1.4 are **not started**.
+**CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
 
@@ -20,7 +21,7 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 - `app/(tabs)/planner.tsx` — filter chips (Today / Upcoming / All Tasks / Completed) and empty state; **Add Task button and empty-state action are not wired** (`onAction={() => {}}`).
 - `withTransaction`, `generateUUID`, `getDatabase` helpers.
 
-**Delivered in Phase 1.1** (`feature/phase-1.1-task-engine`):
+**Delivered in Phase 1.1** (merged into `main` via PR #1, merge commit `6d948d1`):
 
 - `src/features/planner/` — `types.ts`, `taskRepository.ts`, `taskService.ts`.
 - Migration `004_task_completion_metadata` adds `completed_at`; historical migrations untouched.
@@ -90,7 +91,7 @@ Habits are in the pillar but have no schema. **Approved decision: deferred to Ph
 
 Criteria are grouped by increment. An increment is complete only when its own criteria pass **and** CI is green on its PR.
 
-### Phase 1.1 — Task data foundation (PR #1)
+### Phase 1.1 — Task data foundation (merged via PR #1)
 
 - [x] Migration `004` adds `completed_at`; fresh install and upgrade paths tested; historical migrations unchanged.
 - [x] `TaskRepository` CRUD + complete/reopen/soft delete covered by unit tests on real SQLite (better-sqlite3 harness).
@@ -121,7 +122,12 @@ Criteria are grouped by increment. An increment is complete only when its own cr
 
 ## 5. Out of Scope
 
-- Server sync of tasks (Phase 3), reminders/notifications scheduling (can land with `reminder_at` groundwork but scheduling UI deferred), goals linkage (Phase 4), habit engine (deferred per §3.5), time-of-day scheduling (Phase 5).
+- Server sync of tasks — Phase 3.
+- Recurring tasks — Phase 1.4, deferred until occurrence-history behavior is defined and explicitly approved.
+- Reminders and notifications — Phase 1.4, deferred until reminder behavior is defined and explicitly approved. No `reminder_at` column, scheduling logic, or notification dependencies in Phase 1.1–1.3.
+- Habits — Phase 6, deferred (§3.5).
+- Goals integration — Phase 4.
+- Time-of-day scheduling — Phase 5.
 
 ## 6. Risks
 
