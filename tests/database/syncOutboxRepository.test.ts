@@ -1,6 +1,5 @@
 import { SyncOutboxRepository } from '../../src/database/repositories/syncOutboxRepository';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { SyncOutboxRecord } from '../../src/types/database';
 
 describe('SyncOutboxRepository', () => {
   let executedQueries: { sql: string; params: any[] }[] = [];

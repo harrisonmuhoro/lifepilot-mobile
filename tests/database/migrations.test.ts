@@ -1,374 +1,555 @@
+import Database from 'better-sqlite3';
 import {
   runMigrations,
   getAppliedMigrations,
 } from '../../src/database/migrationRunner';
 import { migration001 } from '../../src/database/migrations/001_initial_schema';
 import { migration002 } from '../../src/database/migrations/002_convert_transaction_amounts_to_minor_units';
+import { migration003 } from '../../src/database/migrations/003_transaction_currency_integrity';
 import { Migration } from '../../src/types/database';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-interface AppliedVersionRecord {
-  version: number;
-  name: string;
-  applied_at: string;
-}
+/**
+ * Creates a real SQLite database instance backed by better-sqlite3
+ * and wraps it to conform to the Expo SQLiteDatabase interface.
+ */
+function createRealSQLiteAdapter(filePath: string = ':memory:'): {
+  expoDb: SQLiteDatabase;
+  nativeDb: InstanceType<typeof Database>;
+} {
+  const nativeDb = new Database(filePath);
+  nativeDb.pragma('journal_mode = WAL');
+  nativeDb.pragma('foreign_keys = ON');
 
-describe('Database Migration Runner & Compatibility Tests', () => {
-  let executedSql: string[] = [];
-  let appliedVersions: AppliedVersionRecord[] = [];
-
-  const mockDb = {
-    execAsync: jest.fn(async (sql: string) => {
-      executedSql.push(sql);
-    }),
-    getAllAsync: jest.fn(async () => {
-      return [...appliedVersions];
-    }),
-    runAsync: jest.fn(
-      async (_sql: string, params: [number, string, string]) => {
-        appliedVersions.push({
-          version: params[0],
-          name: params[1],
-          applied_at: params[2],
-        });
-      }
-    ),
+  const expoDb: SQLiteDatabase = {
+    execAsync: async (sql: string): Promise<void> => {
+      nativeDb.exec(sql);
+    },
+    getAllAsync: async <T>(
+      sql: string,
+      params: unknown[] = []
+    ): Promise<T[]> => {
+      const stmt = nativeDb.prepare(sql);
+      return stmt.all(...params) as T[];
+    },
+    getFirstAsync: async <T>(
+      sql: string,
+      params: unknown[] = []
+    ): Promise<T | null> => {
+      const stmt = nativeDb.prepare(sql);
+      const row = stmt.get(...params);
+      return (row as T) ?? null;
+    },
+    runAsync: async (sql: string, params: unknown[] = []) => {
+      const stmt = nativeDb.prepare(sql);
+      const info = stmt.run(...params);
+      return {
+        lastInsertRowId: Number(info.lastInsertRowid),
+        changes: info.changes,
+      };
+    },
+    closeAsync: async () => {
+      nativeDb.close();
+    },
   } as unknown as SQLiteDatabase;
 
-  beforeEach(() => {
-    executedSql = [];
-    appliedVersions = [];
-    jest.clearAllMocks();
-  });
+  return { expoDb, nativeDb };
+}
 
-  it('applies unapplied migrations in ascending sequential order', async () => {
-    const m1: Migration = {
-      version: 1,
-      name: 'initial_schema',
-      up: jest.fn(async (db: SQLiteDatabase) => {
-        await db.execAsync('CREATE TABLE test (id TEXT PRIMARY KEY);');
-      }),
-    };
+describe('Database Migration Runner & Real SQLite Integration Tests', () => {
+  describe('Migration Runner Safeguards', () => {
+    it('rejects duplicate migration versions with a clear safeguard error', async () => {
+      const { expoDb } = createRealSQLiteAdapter();
+      const m1: Migration = { version: 1, name: 'first', up: jest.fn() };
+      const m2: Migration = { version: 1, name: 'duplicate', up: jest.fn() };
 
-    const m2: Migration = {
-      version: 2,
-      name: 'second_migration',
-      up: jest.fn(async (db: SQLiteDatabase) => {
-        await db.execAsync('ALTER TABLE test ADD COLUMN name TEXT;');
-      }),
-    };
-
-    const latestVersion = await runMigrations(mockDb, [m2, m1]);
-
-    expect(latestVersion).toBe(2);
-    expect(m1.up).toHaveBeenCalled();
-    expect(m2.up).toHaveBeenCalled();
-    expect(appliedVersions).toHaveLength(2);
-    expect(appliedVersions[0]?.version).toBe(1);
-    expect(appliedVersions[1]?.version).toBe(2);
-  });
-
-  it('skips already applied migrations without re-running them', async () => {
-    appliedVersions.push({
-      version: 1,
-      name: 'initial_schema',
-      applied_at: new Date().toISOString(),
-    });
-
-    const m1: Migration = {
-      version: 1,
-      name: 'initial_schema',
-      up: jest.fn(),
-    };
-
-    const m2: Migration = {
-      version: 2,
-      name: 'second_migration',
-      up: jest.fn(),
-    };
-
-    const latestVersion = await runMigrations(mockDb, [m1, m2]);
-
-    expect(latestVersion).toBe(2);
-    expect(m1.up).not.toHaveBeenCalled();
-    expect(m2.up).toHaveBeenCalled();
-    expect(appliedVersions).toHaveLength(2);
-    expect(appliedVersions[1]?.version).toBe(2);
-  });
-
-  it('rejects duplicate migration versions with a clear safeguard error', async () => {
-    const m1: Migration = { version: 1, name: 'first', up: jest.fn() };
-    const m2: Migration = { version: 1, name: 'duplicate', up: jest.fn() };
-
-    await expect(runMigrations(mockDb, [m1, m2])).rejects.toThrow(
-      'Duplicate migration version detected'
-    );
-  });
-
-  it('rolls back transaction if a migration fails and prevents recording failed version', async () => {
-    const failingMigration: Migration = {
-      version: 1,
-      name: 'failing_migration',
-      up: jest.fn(async () => {
-        throw new Error('Disk full error');
-      }),
-    };
-
-    await expect(runMigrations(mockDb, [failingMigration])).rejects.toThrow(
-      'Disk full error'
-    );
-
-    expect(executedSql).toContain('ROLLBACK;');
-    // Version must NOT be recorded when migration fails
-    expect(appliedVersions).toHaveLength(0);
-  });
-
-  it('issues BEGIN TRANSACTION and COMMIT wrapping each successful migration', async () => {
-    const m1: Migration = {
-      version: 1,
-      name: 'simple',
-      up: jest.fn(async (db) => {
-        await db.execAsync('CREATE TABLE t (id TEXT);');
-      }),
-    };
-
-    await runMigrations(mockDb, [m1]);
-
-    expect(executedSql).toContain('BEGIN TRANSACTION;');
-    expect(executedSql).toContain('COMMIT;');
-    expect(executedSql).not.toContain('ROLLBACK;');
-  });
-
-  it('issues ROLLBACK and NOT COMMIT when migration throws', async () => {
-    const m1: Migration = {
-      version: 1,
-      name: 'failing',
-      up: jest.fn(async () => {
-        throw new Error('failure');
-      }),
-    };
-
-    await expect(runMigrations(mockDb, [m1])).rejects.toThrow();
-
-    expect(executedSql).toContain('ROLLBACK;');
-    expect(executedSql).not.toContain('COMMIT;');
-  });
-
-  it('allows retry after a failed migration — reruns the failed migration on next call', async () => {
-    let callCount = 0;
-    const retryableMigration: Migration = {
-      version: 1,
-      name: 'retryable',
-      up: jest.fn(async () => {
-        callCount++;
-        if (callCount === 1) throw new Error('Transient failure');
-        // Second call succeeds
-      }),
-    };
-
-    // First attempt fails
-    await expect(runMigrations(mockDb, [retryableMigration])).rejects.toThrow(
-      'Transient failure'
-    );
-    expect(appliedVersions).toHaveLength(0);
-
-    // Second attempt should succeed (migration not recorded, so it runs again)
-    await runMigrations(mockDb, [retryableMigration]);
-    expect(appliedVersions).toHaveLength(1);
-    expect(appliedVersions[0]?.version).toBe(1);
-  });
-
-  it('persists applied migration versions and reads them via getAppliedMigrations', async () => {
-    appliedVersions.push({
-      version: 1,
-      name: 'initial_schema',
-      applied_at: '2026-01-01T00:00:00.000Z',
-    });
-
-    const result = await getAppliedMigrations(mockDb);
-    expect(result).toHaveLength(1);
-    expect(result[0]).toEqual({
-      version: 1,
-      name: 'initial_schema',
-      applied_at: '2026-01-01T00:00:00.000Z',
-    });
-  });
-
-  it('rejects a migration with version 0 or negative version', async () => {
-    const invalid: Migration = { version: 0, name: 'bad', up: jest.fn() };
-    await expect(runMigrations(mockDb, [invalid])).rejects.toThrow(
-      'version must be a positive integer'
-    );
-  });
-
-  it('rejects a migration with a missing name', async () => {
-    const invalid: Migration = { version: 1, name: '', up: jest.fn() };
-    await expect(runMigrations(mockDb, [invalid])).rejects.toThrow(
-      'missing a valid name'
-    );
-  });
-
-  it('rejects a migration missing an up function', async () => {
-    const invalid = { version: 1, name: 'no_up' } as unknown as Migration;
-    await expect(runMigrations(mockDb, [invalid])).rejects.toThrow(
-      'missing an up function'
-    );
-  });
-
-  describe('Migration 001 — Historical Initial Schema (Immutable)', () => {
-    it('creates transactions table with REAL amount column and USD default currency', async () => {
-      await migration001.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain('amount REAL NOT NULL');
-      expect(allSql).toContain("currency TEXT DEFAULT 'USD'");
-    });
-
-    it('creates sync_outbox table with correct columns', async () => {
-      await migration001.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain('CREATE TABLE IF NOT EXISTS sync_outbox');
-      expect(allSql).toContain('entity_type TEXT NOT NULL');
-      expect(allSql).toContain('attempts INTEGER DEFAULT 0');
-    });
-
-    it('creates tasks table with correct columns', async () => {
-      await migration001.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain('CREATE TABLE IF NOT EXISTS tasks');
-      expect(allSql).toContain('title TEXT NOT NULL');
-    });
-
-    it('down migration drops all tables created in migration 001', async () => {
-      if (migration001.down) {
-        await migration001.down(mockDb);
-        const allSql = executedSql.join('\n');
-        expect(allSql).toContain('DROP TABLE IF EXISTS transactions');
-        expect(allSql).toContain('DROP TABLE IF EXISTS tasks');
-        expect(allSql).toContain('DROP TABLE IF EXISTS sync_cursor');
-        expect(allSql).toContain('DROP TABLE IF EXISTS sync_outbox');
-      }
-    });
-  });
-
-  describe('Migration 002 — Backward-Compatible Amount Upgrade', () => {
-    it('creates transactions_new table with amount_minor INTEGER and KES default currency', async () => {
-      await migration002.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain('amount_minor INTEGER NOT NULL');
-      expect(allSql).toContain("currency TEXT DEFAULT 'KES'");
-    });
-
-    it('converts existing amount REAL values using ROUND to avoid floating-point truncation', async () => {
-      await migration002.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain('CAST(ROUND(amount * 100) AS INTEGER)');
-    });
-
-    it('remaps currency from USD (old default) to KES during column migration', async () => {
-      await migration002.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain("WHEN currency = 'USD'");
-      // Preserves explicitly set non-USD currencies
-      expect(allSql).toContain('ELSE currency END');
-    });
-
-    it('drops the original transactions table and renames transactions_new', async () => {
-      await migration002.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain('DROP TABLE transactions;');
-      expect(allSql).toContain(
-        'ALTER TABLE transactions_new RENAME TO transactions;'
+      await expect(runMigrations(expoDb, [m1, m2])).rejects.toThrow(
+        'Duplicate migration version detected'
       );
     });
 
-    it('recreates indexes on the upgraded transactions table', async () => {
-      await migration002.up(mockDb);
-
-      const allSql = executedSql.join('\n');
-      expect(allSql).toContain(
-        'CREATE INDEX IF NOT EXISTS idx_transactions_date'
-      );
-      expect(allSql).toContain(
-        'CREATE INDEX IF NOT EXISTS idx_transactions_type'
+    it('rejects a migration with version 0 or negative version', async () => {
+      const { expoDb } = createRealSQLiteAdapter();
+      const invalid: Migration = { version: 0, name: 'bad', up: jest.fn() };
+      await expect(runMigrations(expoDb, [invalid])).rejects.toThrow(
+        'version must be a positive integer'
       );
     });
 
-    it('down migration reverts amount_minor INTEGER back to amount REAL', async () => {
-      if (migration002.down) {
-        await migration002.down(mockDb);
-        const allSql = executedSql.join('\n');
-        expect(allSql).toContain('amount REAL NOT NULL');
-        expect(allSql).toContain('CAST(amount_minor AS REAL) / 100.0');
-      }
+    it('rejects a migration with a missing name', async () => {
+      const { expoDb } = createRealSQLiteAdapter();
+      const invalid: Migration = { version: 1, name: '', up: jest.fn() };
+      await expect(runMigrations(expoDb, [invalid])).rejects.toThrow(
+        'missing a valid name'
+      );
+    });
+
+    it('rejects a migration missing an up function', async () => {
+      const { expoDb } = createRealSQLiteAdapter();
+      const invalid = { version: 1, name: 'no_up' } as unknown as Migration;
+      await expect(runMigrations(expoDb, [invalid])).rejects.toThrow(
+        'missing an up function'
+      );
     });
   });
 
-  describe('Full Migration Chain — Fresh Installation', () => {
-    it('runs migrations 001 then 002 sequentially and records both versions', async () => {
-      const latestVersion = await runMigrations(mockDb, [
+  describe('Real SQLite Database Integration — Fresh Installation', () => {
+    it('executes migrations 001 and 002 sequentially on a fresh SQLite DB', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      const latestVersion = await runMigrations(expoDb, [
         migration001,
         migration002,
       ]);
 
       expect(latestVersion).toBe(2);
-      expect(appliedVersions).toHaveLength(2);
-      expect(appliedVersions[0]?.version).toBe(1);
-      expect(appliedVersions[0]?.name).toBe('initial_schema');
-      expect(appliedVersions[1]?.version).toBe(2);
-      expect(appliedVersions[1]?.name).toBe(
+
+      // Verify schema_migrations table contents
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(2);
+      expect(applied[0]?.version).toBe(1);
+      expect(applied[0]?.name).toBe('initial_schema');
+      expect(applied[1]?.version).toBe(2);
+      expect(applied[1]?.name).toBe(
         'convert_transaction_amounts_to_minor_units'
       );
-    });
 
-    it('fresh install final schema contains amount_minor, not amount REAL', async () => {
-      await runMigrations(mockDb, [migration001, migration002]);
+      // Verify transactions table structure in real SQLite engine
+      const tableInfo = nativeDb
+        .prepare("PRAGMA table_info('transactions')")
+        .all() as { name: string; type: string }[];
 
-      const allSql = executedSql.join('\n');
-      // 002 must create the new column
-      expect(allSql).toContain('amount_minor INTEGER NOT NULL');
+      const colMap = new Map(tableInfo.map((c) => [c.name, c.type]));
+      expect(colMap.get('amount_minor')).toBe('INTEGER');
+      expect(colMap.has('amount')).toBe(false);
+
+      // Verify indexes in sqlite_master
+      const indexes = nativeDb
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='transactions'"
+        )
+        .all() as { name: string }[];
+
+      const indexNames = indexes.map((i) => i.name);
+      expect(indexNames).toContain('idx_transactions_date');
+      expect(indexNames).toContain('idx_transactions_type');
     });
   });
 
-  describe('Full Migration Chain — Existing Installation Upgrade', () => {
-    it('skips migration 001 when already applied and applies only migration 002', async () => {
-      appliedVersions.push({
-        version: 1,
-        name: 'initial_schema',
-        applied_at: '2026-01-01T00:00:00.000Z',
-      });
+  describe('Real SQLite Database Integration — Existing Installation Upgrade & Currency Preservation', () => {
+    it('upgrades a populated migration 001 database preserving all currencies and converting amounts to minor units', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
 
-      const m001Up = jest.spyOn(migration001, 'up');
-      const latestVersion = await runMigrations(mockDb, [
+      // Step 1: Simulate existing DB with migration 001 applied
+      await migration001.up(expoDb);
+      await expoDb.execAsync(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          applied_at TEXT NOT NULL
+        );
+      `);
+      await expoDb.runAsync(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+        [1, 'initial_schema', new Date().toISOString()]
+      );
+
+      // Step 2: Insert representative populated transaction records
+      nativeDb
+        .prepare(
+          `
+        INSERT INTO transactions (id, amount, type, category, description, date, currency, synced, created_at, updated_at, deleted_at)
+        VALUES
+          ('tx_usd', 1250.50, 'expense', 'Groceries', 'Supermarket', '2026-11-17', 'USD', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_kes', 5000.00, 'income', 'Salary', 'Monthly Pay', '2026-11-17', 'KES', 1, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_eur', 99.99, 'expense', 'Travel', 'Flight', '2026-11-17', 'EUR', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_null', 10.00, 'expense', 'Snacks', NULL, '2026-11-17', NULL, 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL)
+      `
+        )
+        .run();
+
+      // Step 3: Run migration runner with migrations 001 and 002
+      const latestVersion = await runMigrations(expoDb, [
         migration001,
         migration002,
       ]);
 
       expect(latestVersion).toBe(2);
-      expect(m001Up).not.toHaveBeenCalled();
-      // Only migration 002 is added (001 was pre-existing)
-      expect(appliedVersions.filter((v) => v.version === 2)).toHaveLength(1);
-      m001Up.mockRestore();
+
+      // Step 4: Verify migration version history
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(2);
+      expect(applied[1]?.version).toBe(2);
+
+      // Step 5: Verify real data preservation and conversion in SQLite
+      const rows = nativeDb
+        .prepare(
+          'SELECT id, amount_minor, currency, category, description, synced FROM transactions ORDER BY id'
+        )
+        .all() as {
+        id: string;
+        amount_minor: number;
+        currency: string;
+        category: string;
+        description: string | null;
+        synced: number;
+      }[];
+
+      expect(rows).toHaveLength(4);
+
+      const rowEur = rows.find((r) => r.id === 'tx_eur');
+      expect(rowEur?.amount_minor).toBe(9999);
+      expect(rowEur?.currency).toBe('EUR'); // EUR currency preserved
+
+      const rowKes = rows.find((r) => r.id === 'tx_kes');
+      expect(rowKes?.amount_minor).toBe(500000);
+      expect(rowKes?.currency).toBe('KES'); // KES currency preserved
+      expect(rowKes?.synced).toBe(1);
+
+      const rowNull = rows.find((r) => r.id === 'tx_null');
+      expect(rowNull?.amount_minor).toBe(1000);
+      expect(rowNull?.currency).toBeNull(); // NULL currency preserved as explicitly unknown (Phase 0.1)
+
+      const rowUsd = rows.find((r) => r.id === 'tx_usd');
+      expect(rowUsd?.amount_minor).toBe(125050);
+      expect(rowUsd?.currency).toBe('USD'); // Explicit USD currency PRESERVED (NOT converted to KES)
+      expect(rowUsd?.category).toBe('Groceries');
+      expect(rowUsd?.description).toBe('Supermarket');
+    });
+  });
+
+  describe('Real SQLite Transactional Rollback & Interrupted Migration Recovery', () => {
+    it('rolls back database transaction completely when a migration throws an error', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      // Apply migration 001
+      await migration001.up(expoDb);
+      await expoDb.execAsync(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          applied_at TEXT NOT NULL
+        );
+      `);
+      await expoDb.runAsync(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+        [1, 'initial_schema', new Date().toISOString()]
+      );
+
+      nativeDb
+        .prepare(
+          "INSERT INTO transactions (id, amount, type, category, date, created_at, updated_at) VALUES ('tx_1', 100.0, 'expense', 'Food', '2026-11-17', '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z')"
+        )
+        .run();
+
+      const failingMigration: Migration = {
+        version: 2,
+        name: 'failing_migration',
+        up: async (db: SQLiteDatabase) => {
+          await db.execAsync('ALTER TABLE transactions ADD COLUMN dummy TEXT;');
+          throw new Error('Simulated disk I/O failure during migration');
+        },
+      };
+
+      await expect(
+        runMigrations(expoDb, [migration001, failingMigration])
+      ).rejects.toThrow('Simulated disk I/O failure during migration');
+
+      // Verify schema_migrations does NOT record version 2
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(1);
+      expect(applied[0]?.version).toBe(1);
+
+      // Verify database rollback: transactions table structure remains uncorrupted
+      const tableInfo = nativeDb
+        .prepare("PRAGMA table_info('transactions')")
+        .all() as { name: string }[];
+
+      const colNames = tableInfo.map((c) => c.name);
+      expect(colNames).toContain('amount');
+      expect(colNames).not.toContain('dummy');
+
+      // Verify record is preserved intact
+      const count = nativeDb
+        .prepare('SELECT COUNT(*) as cnt FROM transactions')
+        .get() as { cnt: number };
+      expect(count.cnt).toBe(1);
     });
 
-    it('records migration 002 exactly once when upgrading an existing installation', async () => {
-      appliedVersions.push({
+    it('allows retry and completes migration successfully after an interrupted attempt', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      let attempts = 0;
+      const retryableMigration: Migration = {
         version: 1,
-        name: 'initial_schema',
-        applied_at: '2026-01-01T00:00:00.000Z',
+        name: 'retryable',
+        up: async (db: SQLiteDatabase) => {
+          attempts++;
+          if (attempts === 1) {
+            throw new Error('Transient lock error');
+          }
+          await db.execAsync('CREATE TABLE items (id TEXT PRIMARY KEY);');
+        },
+      };
+
+      // First attempt fails
+      await expect(runMigrations(expoDb, [retryableMigration])).rejects.toThrow(
+        'Transient lock error'
+      );
+
+      const appliedFirst = await getAppliedMigrations(expoDb);
+      expect(appliedFirst).toHaveLength(0);
+
+      // Second attempt succeeds
+      const latestVersion = await runMigrations(expoDb, [retryableMigration]);
+      expect(latestVersion).toBe(1);
+
+      const appliedSecond = await getAppliedMigrations(expoDb);
+      expect(appliedSecond).toHaveLength(1);
+
+      const tableExists = nativeDb
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='items'"
+        )
+        .get();
+      expect(tableExists).toBeTruthy();
+    });
+  });
+
+  describe('Migration Down Verification', () => {
+    it('migration 001 down drops created tables', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+      await migration001.up(expoDb);
+
+      if (migration001.down) {
+        await migration001.down(expoDb);
+      }
+
+      const tables = nativeDb
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('transactions', 'tasks', 'sync_outbox', 'sync_cursor')"
+        )
+        .all();
+
+      expect(tables).toHaveLength(0);
+    });
+
+    it('migration 002 down reverts amount_minor back to amount REAL', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+      await migration001.up(expoDb);
+      await migration002.up(expoDb);
+
+      if (migration002.down) {
+        await migration002.down(expoDb);
+      }
+
+      const tableInfo = nativeDb
+        .prepare("PRAGMA table_info('transactions')")
+        .all() as { name: string; type: string }[];
+
+      const colMap = new Map(tableInfo.map((c) => [c.name, c.type]));
+      expect(colMap.get('amount')).toBe('REAL');
+      expect(colMap.has('amount_minor')).toBe(false);
+    });
+  });
+
+  describe('Migration 003 — Transaction Currency Integrity (Phase 0.1)', () => {
+    const ALL_MIGRATIONS = [migration001, migration002, migration003];
+
+    it('applies all three migrations on a fresh database and defaults new rows to KES', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(3);
+
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(3);
+      expect(applied[2]?.version).toBe(3);
+      expect(applied[2]?.name).toBe('transaction_currency_integrity');
+
+      // New record without explicit currency must default to KES
+      nativeDb
+        .prepare(
+          `INSERT INTO transactions (id, amount_minor, type, category, date, created_at, updated_at)
+           VALUES ('tx_new', 5000, 'expense', 'Food', '2026-11-30', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')`
+        )
+        .run();
+
+      const row = nativeDb
+        .prepare('SELECT currency FROM transactions WHERE id = ?')
+        .get('tx_new') as { currency: string };
+      expect(row.currency).toBe('KES');
+
+      // NULL currency remains allowed (explicitly unknown historical values)
+      nativeDb
+        .prepare(
+          `INSERT INTO transactions (id, amount_minor, type, category, date, currency, created_at, updated_at)
+           VALUES ('tx_unknown', 100, 'expense', 'Misc', '2026-11-30', NULL, '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')`
+        )
+        .run();
+      const nullRow = nativeDb
+        .prepare('SELECT currency FROM transactions WHERE id = ?')
+        .get('tx_unknown') as { currency: string | null };
+      expect(nullRow.currency).toBeNull();
+    });
+
+    it('upgrades a populated v1 database to v3 preserving USD, KES, EUR, NULL and edge-case amounts', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      // Simulate existing installation: only migration 001 applied
+      await migration001.up(expoDb);
+      await expoDb.execAsync(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          applied_at TEXT NOT NULL
+        );
+      `);
+      await expoDb.runAsync(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+        [1, 'initial_schema', new Date().toISOString()]
+      );
+
+      nativeDb
+        .prepare(
+          `
+        INSERT INTO transactions (id, amount, type, category, description, date, currency, synced, created_at, updated_at, deleted_at)
+        VALUES
+          ('tx_usd', 1250.50, 'expense', 'Groceries', NULL, '2026-11-17', 'USD', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_kes', 5000.00, 'income', 'Salary', NULL, '2026-11-17', 'KES', 1, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_eur', 99.99, 'expense', 'Travel', NULL, '2026-11-17', 'EUR', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_null', 10.00, 'expense', 'Snacks', NULL, '2026-11-17', NULL, 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_zero', 0.00, 'expense', 'Free', NULL, '2026-11-17', 'KES', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_neg', -50.25, 'expense', 'Refund', NULL, '2026-11-17', 'USD', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL),
+          ('tx_penny', 0.01, 'expense', 'Candy', NULL, '2026-11-17', 'KES', 0, '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', NULL)
+      `
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(3);
+
+      const rows = nativeDb
+        .prepare(
+          'SELECT id, amount_minor, currency, synced FROM transactions ORDER BY id'
+        )
+        .all() as {
+        id: string;
+        amount_minor: number;
+        currency: string | null;
+        synced: number;
+      }[];
+
+      expect(rows).toHaveLength(7);
+
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      expect(byId.get('tx_usd')).toMatchObject({
+        amount_minor: 125050,
+        currency: 'USD',
       });
+      expect(byId.get('tx_kes')).toMatchObject({
+        amount_minor: 500000,
+        currency: 'KES',
+        synced: 1,
+      });
+      expect(byId.get('tx_eur')).toMatchObject({
+        amount_minor: 9999,
+        currency: 'EUR',
+      });
+      expect(byId.get('tx_null')).toMatchObject({
+        amount_minor: 1000,
+        currency: null,
+      });
+      expect(byId.get('tx_zero')?.amount_minor).toBe(0);
+      expect(byId.get('tx_neg')).toMatchObject({
+        amount_minor: -5025,
+        currency: 'USD',
+      });
+      expect(byId.get('tx_penny')?.amount_minor).toBe(1);
+    });
 
-      await runMigrations(mockDb, [migration001, migration002]);
-      await runMigrations(mockDb, [migration001, migration002]);
+    it('upgrades a database already at v2 applying only migration 003', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
 
-      const v2Records = appliedVersions.filter((v) => v.version === 2);
-      expect(v2Records).toHaveLength(1);
+      // Bring DB to v2 state through the runner
+      await runMigrations(expoDb, [migration001, migration002]);
+
+      // Insert post-v2 rows, including a lowercase currency to verify normalization
+      nativeDb
+        .prepare(
+          `INSERT INTO transactions (id, amount_minor, type, category, date, currency, created_at, updated_at)
+           VALUES
+             ('tx_a', 12345, 'expense', 'Food', '2026-11-20', 'USD', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z'),
+             ('tx_b', 678, 'income', 'Gift', '2026-11-20', ' kes ', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z'),
+             ('tx_c', 42, 'expense', 'Misc', '2026-11-20', NULL, '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')`
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(3);
+
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(3);
+
+      const rows = nativeDb
+        .prepare(
+          'SELECT id, amount_minor, currency FROM transactions ORDER BY id'
+        )
+        .all() as {
+        id: string;
+        amount_minor: number;
+        currency: string | null;
+      }[];
+
+      expect(rows).toEqual([
+        { id: 'tx_a', amount_minor: 12345, currency: 'USD' },
+        { id: 'tx_b', amount_minor: 678, currency: 'KES' },
+        { id: 'tx_c', amount_minor: 42, currency: null },
+      ]);
+    });
+
+    it('is idempotent: re-running migrations after v3 is a no-op', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, ALL_MIGRATIONS);
+      nativeDb
+        .prepare(
+          `INSERT INTO transactions (id, amount_minor, type, category, date, currency, created_at, updated_at)
+           VALUES ('tx_keep', 999, 'expense', 'Keep', '2026-11-30', 'USD', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')`
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(3);
+
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied).toHaveLength(3);
+
+      const row = nativeDb
+        .prepare('SELECT currency, amount_minor FROM transactions WHERE id = ?')
+        .get('tx_keep') as { currency: string; amount_minor: number };
+      expect(row).toEqual({ currency: 'USD', amount_minor: 999 });
+    });
+
+    it('migration 003 down preserves transaction rows and currency values', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, ALL_MIGRATIONS);
+      nativeDb
+        .prepare(
+          `INSERT INTO transactions (id, amount_minor, type, category, date, currency, created_at, updated_at)
+           VALUES ('tx_down', 2500, 'expense', 'Test', '2026-11-30', 'EUR', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')`
+        )
+        .run();
+
+      if (migration003.down) {
+        await migration003.down(expoDb);
+      }
+
+      const row = nativeDb
+        .prepare('SELECT amount_minor, currency FROM transactions WHERE id = ?')
+        .get('tx_down') as { amount_minor: number; currency: string };
+      expect(row).toEqual({ amount_minor: 2500, currency: 'EUR' });
     });
   });
 });

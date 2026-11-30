@@ -64,7 +64,7 @@ lifepilot-mobile/
 │   │   ├── config.ts                 # Environment & feature flag constants
 │   │   └── layout.ts                 # Dimensions, grid metrics, tab bar height
 │   ├── database/
-│   │   ├── migrations/               # 001_initial_schema.ts, 002_convert_transaction_amounts_to_minor_units.ts
+│   │   ├── migrations/               # 001_initial_schema.ts, 002_convert_transaction_amounts_to_minor_units.ts, 003_transaction_currency_integrity.ts
 │   │   ├── repositories/             # SyncOutboxRepository
 │   │   ├── migrationRunner.ts        # Transactional migration executor
 │   │   └── sqlite.ts                 # SQLite singleton & transaction helpers
@@ -196,7 +196,8 @@ npm run test:ci
   - Design system tokens and reusable UI components.
   - SQLite singleton, WAL mode, transactional migration runner.
   - Migration 001: Initial schema (tasks, transactions with `amount REAL`, sync outbox, sync cursor).
-  - Migration 002: Backward-compatible upgrade — converts `amount REAL` to `amount_minor INTEGER` (KES default). Safe for fresh installs and existing installations.
+  - Migration 002: Backward-compatible upgrade — converts `amount REAL` to `amount_minor INTEGER`, preserving each transaction's original currency verbatim (USD/KES/EUR/NULL). Safe for fresh installs and existing installations.
+  - Migration 003: Currency integrity checkpoint — normalizes currency codes, preserves NULL as explicitly unknown, keeps KES as the default for new records.
   - Secure credential storage abstraction with explicit failure propagation.
   - Axios API client with error normalization.
   - Demo / offline mode (isolated from production backend).
