@@ -171,27 +171,39 @@ describe('Finance Schemas & Monetary Input Validation', () => {
 
   describe('toMinorUnits — strict format rejection', () => {
     it('rejects scientific notation "1e3"', () => {
-      expect(() => toMinorUnits('1e3')).toThrow('Invalid monetary amount format');
+      expect(() => toMinorUnits('1e3')).toThrow(
+        'Invalid monetary amount format'
+      );
     });
 
     it('rejects scientific notation "1e-3"', () => {
-      expect(() => toMinorUnits('1e-3')).toThrow('Invalid monetary amount format');
+      expect(() => toMinorUnits('1e-3')).toThrow(
+        'Invalid monetary amount format'
+      );
     });
 
     it('rejects hexadecimal string "0x10"', () => {
-      expect(() => toMinorUnits('0x10')).toThrow('Invalid monetary amount format');
+      expect(() => toMinorUnits('0x10')).toThrow(
+        'Invalid monetary amount format'
+      );
     });
 
     it('rejects explicit leading plus sign "+12.50"', () => {
-      expect(() => toMinorUnits('+12.50')).toThrow('Invalid monetary amount format');
+      expect(() => toMinorUnits('+12.50')).toThrow(
+        'Invalid monetary amount format'
+      );
     });
 
     it('rejects decimal without leading integer ".50"', () => {
-      expect(() => toMinorUnits('.50')).toThrow('Invalid monetary amount format');
+      expect(() => toMinorUnits('.50')).toThrow(
+        'Invalid monetary amount format'
+      );
     });
 
     it('rejects decimal with trailing point "12."', () => {
-      expect(() => toMinorUnits('12.')).toThrow('Invalid monetary amount format');
+      expect(() => toMinorUnits('12.')).toThrow(
+        'Invalid monetary amount format'
+      );
     });
 
     it('rejects empty string', () => {

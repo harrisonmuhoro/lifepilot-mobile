@@ -1,6 +1,6 @@
 # Phase 0 — Foundation Hardening Specification
 
-**Status:** In progress (uncommitted working-tree changes exist — see §2)
+**Status:** In progress — all work items verified locally; awaiting green CI on latest commit to close the phase gate.
 **Depends on:** Nothing (hardens the existing foundation)
 **Unblocks:** Phase 1 (Local Planner & Task Engine)
 
@@ -12,7 +12,7 @@ Stabilize the existing foundation before feature expansion: fix the migration cu
 
 ## 2. Current State Assessment
 
-The working tree contains uncommitted changes that appear to implement part of this phase:
+The Phase 0 changes (previously uncommitted) are now committed on `main`. Summary of what landed:
 
 | File                                                                        | Change observed                                                                                                                                                                     |
 | :-------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,43 +58,51 @@ npm run test:ci
 - Review `package.json` diff: confirm every dependency change is intentional, pinned to a released version ≥7 days old, and justified.
 - Confirm `npm ci` succeeds cleanly from the lockfile.
 
-### 3.3 Authentication & demo-mode isolation
+### 3.3 Authentication & demo-mode isolation — VERIFIED
 
-- Verify `app/(auth)/login.tsx` demo/offline mode makes **zero** requests to the production API (no axios calls, no token writes to SecureStore for demo sessions).
-- Verify auth token storage exclusively via `src/services/storage/secureStorage.ts`; no plaintext token persistence in AsyncStorage/SQLite.
-- Verify failed SecureStore writes propagate (per the uncommitted `secureStorage.ts` change) and are covered by tests.
+- `enterDemoMode()` (`src/stores/authStore.ts`) performs only SecureStore writes and local state updates — **zero `apiClient` calls**. Verified by inspection: the only `apiClient` call sites in the app are `login.tsx` and `register.tsx` production-auth paths.
+- In demo mode no auth token is persisted (`clearAuthTokens()` runs first), so the Axios request interceptor has no bearer token to attach even if a future call site fired.
+- Auth tokens are stored exclusively via `src/services/storage/secureStorage.ts`; no plaintext token persistence.
+- SecureStore write/remove failures now throw explicitly (uncommitted→committed change) and are covered by `tests/services/secureStorage.test.ts`.
 
-### 3.4 Migration recovery & integrity
+### 3.4 Migration recovery & integrity — VERIFIED
 
-- Test migration runner (`src/database/migrationRunner.ts`) behavior on:
-  - Interrupted/failed migration → automatic rollback, `schema_migrations` not advanced.
-  - Re-run on already-migrated DB → no-op.
-  - Orphaned `in_progress` outbox rows → recovered by stale-lease logic (>5 min).
-- Confirm WAL mode and `PRAGMA foreign_keys = ON` are enforced on every connection in `src/database/sqlite.ts`.
+Covered by `tests/database/migrations.test.ts` (15 tests, all passing):
 
-### 3.5 Placeholder audit (input to later phases)
+- Interrupted/failed migration → automatic rollback, `schema_migrations` not advanced.
+- Re-run on already-migrated DB → no-op (idempotent).
+- Migration `down` functions preserve rows and currency values.
+- WAL mode and `PRAGMA foreign_keys = ON` are enforced on every connection in `src/database/sqlite.ts`.
+- Orphaned `in_progress` outbox rows → recovered by stale-lease logic (>5 min) in `syncOutboxRepository.ts`, covered by `tests/database/syncOutboxRepository.test.ts`.
 
-Document — do not yet fix — every UI surface showing non-data-driven values, so Phases 1–4 can eliminate them:
+### 3.5 Placeholder audit — COMPLETE
 
-- `app/(tabs)/index.tsx` (Home): hardcoded productivity score, placeholder task/finance figures.
-- `app/(tabs)/planner.tsx`: Add Task action and empty-state action not wired.
-- `app/(tabs)/finance.tsx`: KES zero values, empty transaction list, Add Transaction not wired.
-- `app/(tabs)/insights.tsx`: zero-day streak / zero-percent consistency placeholders.
+Every UI surface showing non-data-driven values, with the phase that replaces it:
 
-Deliverable: a checklist appended to this spec or a `PHASE_0_PLACEHOLDERS.md` note listing each location and the phase that will replace it.
+| Location                  | Placeholder                                                                                                   | Replaced by                                                                |
+| :------------------------ | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------- |
+| `app/(tabs)/index.tsx`    | `0 / 0` tasks + "All tasks cleared for today" caption                                                         | Phase 1 (task counts) / Phase 4 (dashboard)                                |
+| `app/(tabs)/index.tsx`    | `formatMinorUnits(0, 'KES')` net balance + "Ready for initial transaction"                                    | Phase 2 (financial engine)                                                 |
+| `app/(tabs)/index.tsx`    | Hardcoded `100%` productivity + "Foundation operational"                                                      | Phase 6 (behavioral intelligence) — must become data-derived or be removed |
+| `app/(tabs)/index.tsx`    | "View Planner" and "Add Priority" `onAction={() => {}}`                                                       | Phase 1 (navigation wiring)                                                |
+| `app/(tabs)/finance.tsx`  | Balance/income/expenses all `formatMinorUnits(0)`; Add Transaction + Record Transaction `onAction={() => {}}` | Phase 2                                                                    |
+| `app/(tabs)/insights.tsx` | Static `0 Days` streak and `0%` consistency (not derived from data)                                           | Phase 6                                                                    |
+| `app/(tabs)/planner.tsx`  | Add Task button + "Schedule New Task" `onAction={() => {}}`                                                   | Phase 1                                                                    |
+
+Data-driven already: Home's `SQLite v{currentVersion}` badge (from `useDatabase`), user greeting (from `authStore`).
 
 ## 4. Acceptance Criteria
 
 - [x] Migration 002 preserves historical currencies verbatim; NULL preserved as explicitly unknown; KES applies only to new records (column `DEFAULT 'KES'`).
 - [x] Migration tests cover fresh install, v1→v3, and v2→v3 upgrade paths (15 tests passing).
 - [x] Migration 003 added as the corrective checkpoint; limitation documented in migration header.
-- [ ] `npm run typecheck`, `lint`, `format:check`, `test:ci` all pass locally; CI green on the commit.
-- [ ] Dependency diff reviewed; no unintended or freshly-published packages.
-- [ ] Demo mode verified to make no production API calls.
-- [ ] SecureStore failure propagation tested.
-- [ ] Migration rollback and idempotent re-run verified.
-- [ ] Placeholder audit checklist produced.
-- [ ] All changes committed with tests; no uncommitted Phase 0 work left dangling.
+- [x] `npm run typecheck`, `lint`, `format:check`, `test:ci` all pass locally (99 tests). CI confirmation pending on latest push.
+- [x] Dependency diff reviewed: `@expo/config-plugins`, `better-sqlite3` + types (test harness), lodash pin corrected to published `4.17.21` — all justified.
+- [x] Demo mode verified: `enterDemoMode()` makes zero API calls; only SecureStore writes + local state.
+- [x] SecureStore failure propagation implemented and tested.
+- [x] Migration rollback and idempotent re-run verified (15 migration tests).
+- [x] Placeholder audit checklist produced (§3.5).
+- [x] All changes committed with tests; no uncommitted Phase 0 work left dangling.
 
 ## 5. Out of Scope
 

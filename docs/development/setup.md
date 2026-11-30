@@ -57,11 +57,13 @@ npm install
 Start your AVD from Android Studio **Device Manager** (the phone icon in the right toolbar), or launch it from the command line:
 
 **macOS / Linux:**
+
 ```bash
 $ANDROID_HOME/emulator/emulator -avd <YourAVDName>
 ```
 
 **Windows (PowerShell):**
+
 ```powershell
 & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd <YourAVDName>
 ```
@@ -109,12 +111,14 @@ npm run test:ci
 The SQLite database schema is managed by a transactional migration runner (`src/database/migrationRunner.ts`). Migrations are applied automatically on app startup.
 
 **Migration conventions:**
+
 - Migrations are stored in `src/database/migrations/` and registered in `src/database/migrations/index.ts`.
 - Each migration runs inside a `BEGIN TRANSACTION … COMMIT` block. On failure, `ROLLBACK` is issued automatically.
 - Applied migrations are recorded in the `schema_migrations` table and are never re-run.
 - **Historical migrations are immutable.** Never modify a migration that has been released to users. Create a new numbered migration instead.
 
 **Monetary storage convention:**
+
 - All financial amounts are stored as **integer minor units** (e.g., 1,250.50 KES → `125050`).
 - The default currency is **KES**.
 - Migration 002 upgrades the initial `amount REAL` schema to `amount_minor INTEGER` safely, preserving all existing records and converting amounts using `ROUND(amount * 100)` to avoid floating-point truncation.

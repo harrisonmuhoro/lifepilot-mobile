@@ -30,9 +30,9 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 
 ## 3. Scope
 
-### 3.1 Schema (new migration — likely `003`)
+### 3.1 Schema (new migration — `004`, subject to registry check)
 
-Historical migrations are immutable; all changes go in a new numbered migration.
+Historical migrations are immutable; all changes go in a new numbered migration. **Migration `003` is already taken** by `transaction_currency_integrity` (Phase 0.1) — Planner's schema changes must use `004` (or the next free version at implementation time; check `src/database/migrations/index.ts`).
 
 Minimum additions to `tasks`:
 

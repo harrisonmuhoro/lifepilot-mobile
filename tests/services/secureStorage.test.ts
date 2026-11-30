@@ -106,9 +106,9 @@ describe('SecureStorageService', () => {
         new Error('Delete error')
       );
 
-      await expect(
-        secureStorage.removeItem('key_fail_delete')
-      ).rejects.toThrow('Delete error');
+      await expect(secureStorage.removeItem('key_fail_delete')).rejects.toThrow(
+        'Delete error'
+      );
     });
   });
 });
