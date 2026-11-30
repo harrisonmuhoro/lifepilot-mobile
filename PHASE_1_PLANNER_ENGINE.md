@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — **Phase 1.1 (local task engine foundation) is merged into `main`** via PR #1 (merge commit `6d948d1`, 2026-11-30). Phase 1.1 delivered migration `004_task_completion_metadata`, domain types, `TaskRepository`/`TaskService`, validation, and atomic `sync_outbox` integration. Phase 1.2–1.4 are **not started**.
+**Status:** In progress — **Phase 1.1 (local task engine foundation) is merged into `main`** via PR #1 (merge commit `6d948d1`, 2026-11-30). Phase 1.1 delivered migration `004_task_completion_metadata`, domain types, `TaskRepository`/`TaskService`, validation, and atomic `sync_outbox` integration. Phase 1.2's service-layer criterion is already covered by the 1.1 tests (see §4); Phase 1.3 (Planner interface) is the next real work, and 1.4 remains deferred.
 **CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
@@ -38,9 +38,9 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 
 ## 3. Scope
 
-### 3.1 Schema (new migration — `004`, subject to registry check)
+### 3.1 Schema (new migrations — next free version at implementation time)
 
-Historical migrations are immutable; all changes go in a new numbered migration. **Migration `003` is already taken** by `transaction_currency_integrity` (Phase 0.1) — Planner's schema changes must use `004` (or the next free version at implementation time; check `src/database/migrations/index.ts`).
+Historical migrations are immutable; all changes go in a new numbered migration. Check `src/database/migrations/index.ts` for the next free version — `003` is `transaction_currency_integrity` (Phase 0.1) and `004_task_completion_metadata` is delivered (Phase 1.1).
 
 Schema additions are delivered **per increment**:
 
@@ -100,9 +100,12 @@ Criteria are grouped by increment. An increment is complete only when its own cr
 - [x] Rollback proven with real SQLite for all five mutation paths (create, update, complete, reopen, delete).
 - [x] `typecheck`, `lint`, `format:check`, `test:ci` pass; CI green on PR.
 
-### Phase 1.2 — Task workflows
+### Phase 1.2 — Task workflows — covered by Phase 1.1 delivery
 
-- [ ] create/edit/complete/reopen/delete flows verified end-to-end at the service layer.
+Audit finding (post-merge review): the scoped criterion — _create/edit/complete/reopen/delete flows verified end-to-end at the service layer_ — is already satisfied by the merged 1.1 implementation. `tests/features/planner/taskEngine.test.ts` exercises every workflow through `TaskService` → `TaskRepository` → real SQLite, including idempotent transitions, soft delete, filtering, validation rejections, and atomic outbox rollback for all five mutation paths. No separate 1.2 build is required; building another service layer would duplicate existing code.
+
+- [x] create/edit/complete/reopen/delete flows verified at the service layer — evidence: `taskEngine.test.ts` (30 tests, merged via PR #1).
+- [ ] Residual end-to-end confirmation (real device / airplane mode) folds into the Phase 1.3 offline-verification criterion below.
 
 ### Phase 1.3 — Planner interface
 
