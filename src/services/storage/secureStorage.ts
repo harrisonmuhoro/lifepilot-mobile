@@ -62,15 +62,14 @@ export class SecureStorageService {
     try {
       const available = await this.isAvailable();
       if (!available) {
-        logger.warn(
-          TAG,
-          `SecureStore not available. Skipping removal for key: ${key}`
-        );
-        return;
+        const msg = `SecureStore is not available on this device/platform. Unable to remove key: ${key}`;
+        logger.warn(TAG, msg);
+        throw new Error(msg);
       }
       await SecureStore.deleteItemAsync(key);
     } catch (error) {
       logger.error(TAG, `Failed to remove key: ${key}`, error);
+      throw error;
     }
   }
 

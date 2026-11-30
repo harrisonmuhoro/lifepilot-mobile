@@ -100,7 +100,7 @@ describe('SecureStorageService', () => {
       expect(val).toBeNull();
     });
 
-    it('catches and handles SecureStore.deleteItemAsync errors without crashing', async () => {
+    it('propagates SecureStore.deleteItemAsync errors on deletion failure', async () => {
       (secureStorage as any).isAvailableCache = true;
       (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(
         new Error('Delete error')
@@ -108,7 +108,7 @@ describe('SecureStorageService', () => {
 
       await expect(
         secureStorage.removeItem('key_fail_delete')
-      ).resolves.not.toThrow();
+      ).rejects.toThrow('Delete error');
     });
   });
 });

@@ -71,7 +71,7 @@ describe('Finance Schemas & Monetary Input Validation', () => {
         amount_minor: 1000,
         type: 'expense',
         category: 'Groceries',
-        date: '17-11-2026', // wrong format
+        date: '17-11-2026',
       });
 
       expect(result.success).toBe(false);
@@ -94,7 +94,7 @@ describe('Finance Schemas & Monetary Input Validation', () => {
         type: 'expense',
         category: 'Food',
         date: '2026-11-17',
-        currency: 'US', // too short
+        currency: 'US',
       });
 
       expect(result.success).toBe(false);
@@ -169,7 +169,31 @@ describe('Finance Schemas & Monetary Input Validation', () => {
     });
   });
 
-  describe('toMinorUnits — input rejection', () => {
+  describe('toMinorUnits — strict format rejection', () => {
+    it('rejects scientific notation "1e3"', () => {
+      expect(() => toMinorUnits('1e3')).toThrow('Invalid monetary amount format');
+    });
+
+    it('rejects scientific notation "1e-3"', () => {
+      expect(() => toMinorUnits('1e-3')).toThrow('Invalid monetary amount format');
+    });
+
+    it('rejects hexadecimal string "0x10"', () => {
+      expect(() => toMinorUnits('0x10')).toThrow('Invalid monetary amount format');
+    });
+
+    it('rejects explicit leading plus sign "+12.50"', () => {
+      expect(() => toMinorUnits('+12.50')).toThrow('Invalid monetary amount format');
+    });
+
+    it('rejects decimal without leading integer ".50"', () => {
+      expect(() => toMinorUnits('.50')).toThrow('Invalid monetary amount format');
+    });
+
+    it('rejects decimal with trailing point "12."', () => {
+      expect(() => toMinorUnits('12.')).toThrow('Invalid monetary amount format');
+    });
+
     it('rejects empty string', () => {
       expect(() => toMinorUnits('')).toThrow('Monetary amount cannot be empty');
     });
@@ -208,7 +232,7 @@ describe('Finance Schemas & Monetary Input Validation', () => {
       );
     });
 
-    it('rejects amounts with 3 decimal places (excess precision)', () => {
+    it('rejects amounts with 3 decimal places "10.123"', () => {
       expect(() => toMinorUnits('10.123')).toThrow(
         'Monetary amount cannot have more than 2 decimal places'
       );
@@ -221,28 +245,25 @@ describe('Finance Schemas & Monetary Input Validation', () => {
     });
 
     it('rejects amounts exceeding Number.MAX_SAFE_INTEGER bounds', () => {
-      // 9007199254740992 * 100 would overflow safe integer
       expect(() => toMinorUnits('9007199254740992.00')).toThrow(
         'Amount exceeds maximum safe numeric bound'
       );
     });
 
     it('rejects string "NaN"', () => {
-      // Number('NaN') === NaN
       expect(() => toMinorUnits('NaN')).toThrow(
         'Invalid monetary amount format'
       );
     });
 
     it('rejects string "Infinity"', () => {
-      // Number('Infinity') === Infinity
       expect(() => toMinorUnits('Infinity')).toThrow(
-        'Amount must be a finite number'
+        'Invalid monetary amount format'
       );
     });
   });
 
-  describe('formatMinorUnits — display formatting', () => {
+  describe('formatMinorUnits — display formatting & strict safety', () => {
     it('formats 125050 KES to "KES 1,250.50"', () => {
       expect(formatMinorUnits(125050, 'KES')).toBe('KES 1,250.50');
     });
@@ -263,20 +284,26 @@ describe('Finance Schemas & Monetary Input Validation', () => {
       expect(formatMinorUnits(-1250, 'KES')).toBe('-KES 12.50');
     });
 
-    it('formats negative -5000 to "-KES 50.00"', () => {
-      expect(formatMinorUnits(-5000, 'KES')).toBe('-KES 50.00');
-    });
-
     it('formats large values with comma thousand separators', () => {
       expect(formatMinorUnits(125050000, 'KES')).toBe('KES 1,250,500.00');
     });
 
-    it('handles NaN input gracefully returning zero display', () => {
-      expect(formatMinorUnits(NaN, 'KES')).toBe('KES 0.00');
+    it('rejects non-integer minor unit values like 1250.5', () => {
+      expect(() => formatMinorUnits(1250.5, 'KES')).toThrow(
+        'Amount in minor units must be a safe integer'
+      );
     });
 
-    it('handles Infinity gracefully returning zero display', () => {
-      expect(formatMinorUnits(Infinity, 'KES')).toBe('KES 0.00');
+    it('rejects NaN input throwing error', () => {
+      expect(() => formatMinorUnits(NaN, 'KES')).toThrow(
+        'Amount in minor units must be a safe integer'
+      );
+    });
+
+    it('rejects Infinity throwing error', () => {
+      expect(() => formatMinorUnits(Infinity, 'KES')).toThrow(
+        'Amount in minor units must be a safe integer'
+      );
     });
 
     it('defaults currency to KES when not provided', () => {

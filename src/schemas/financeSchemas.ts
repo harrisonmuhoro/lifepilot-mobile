@@ -27,57 +27,58 @@ export type TransactionFormData = z.infer<typeof transactionSchema>;
 /**
  * Converts a major currency string or number (e.g. "1250.50" or 1250.5) to integer minor units (e.g. 125050)
  * without floating-point arithmetic errors.
- * Strictly validates inputs against NaN, Infinity, malformed strings, excess decimals, and integer bounds.
+ * Accepts only explicit decimal monetary formats: optional negative sign, integer part, optional 1-2 decimal places.
+ * Strictly rejects scientific notation (1e3), hex (0x10), leading '+', malformed strings ('.50', '12.'), NaN, Infinity, and unsafe integers.
  */
 export const toMinorUnits = (majorAmount: number | string): number => {
   if (
     majorAmount === null ||
     majorAmount === undefined ||
-    majorAmount === ''
+    (typeof majorAmount === 'string' && majorAmount.trim() === '')
   ) {
     throw new Error('Monetary amount cannot be empty');
   }
 
-  let numValue: number;
   let strValue: string;
 
   if (typeof majorAmount === 'number') {
-    numValue = majorAmount;
-    if (Number.isNaN(numValue)) {
+    if (Number.isNaN(majorAmount)) {
       throw new Error('Invalid monetary amount format');
     }
-    if (!Number.isFinite(numValue)) {
+    if (!Number.isFinite(majorAmount)) {
       throw new Error('Amount must be a finite number');
     }
     strValue = majorAmount.toString();
   } else {
     strValue = majorAmount.trim();
-    if (strValue === '') {
-      throw new Error('Monetary amount cannot be empty');
-    }
-    numValue = Number(strValue);
-    if (Number.isNaN(numValue)) {
-      throw new Error('Invalid monetary amount format');
-    }
-    if (!Number.isFinite(numValue)) {
-      throw new Error('Amount must be a finite number');
-    }
   }
 
-  // Check for excess decimal places beyond 2 decimal digits
-  const parts = strValue.split('.');
-  if (parts.length > 2) {
+  // Reject scientific notation (1e3), hex notation (0x10), or explicit '+' prefix (+12.50)
+  if (
+    strValue.includes('e') ||
+    strValue.includes('E') ||
+    strValue.includes('x') ||
+    strValue.includes('X') ||
+    strValue.startsWith('+')
+  ) {
     throw new Error('Invalid monetary amount format');
   }
-  if (parts[1] && parts[1].length > 2) {
-    throw new Error('Monetary amount cannot have more than 2 decimal places');
+
+  // Strict decimal monetary regex: optional negative sign, at least 1 leading digit, optional '.' with 1 or 2 decimal digits
+  const decimalMonetaryRegex = /^-?\d+(\.\d{1,2})?$/;
+  if (!decimalMonetaryRegex.test(strValue)) {
+    if (/^-?\d+\.\d{3,}$/.test(strValue)) {
+      throw new Error('Monetary amount cannot have more than 2 decimal places');
+    }
+    throw new Error('Invalid monetary amount format');
   }
 
   const isNegative = strValue.startsWith('-');
   const cleanStr = isNegative ? strValue.slice(1) : strValue;
-  const cleanParts = cleanStr.split('.');
-  const whole = parseInt(cleanParts[0] || '0', 10);
-  const centsStr = (cleanParts[1] || '00').padEnd(2, '0').slice(0, 2);
+  const parts = cleanStr.split('.');
+  const wholeStr = parts[0] ?? '0';
+  const whole = parseInt(wholeStr, 10);
+  const centsStr = (parts[1] ?? '00').padEnd(2, '0').slice(0, 2);
   const cents = parseInt(centsStr, 10);
 
   const minorUnits = whole * 100 + cents;
@@ -92,6 +93,7 @@ export const toMinorUnits = (majorAmount: number | string): number => {
 
 /**
  * Formats integer minor units (e.g. 125050) to display string (e.g. "KES 1,250.50").
+ * Requires a safe integer minor unit value; non-integers, NaN, or non-finite values are rejected with an Error.
  */
 export const formatMinorUnits = (
   minorUnits: number,
@@ -99,13 +101,13 @@ export const formatMinorUnits = (
 ): string => {
   if (
     typeof minorUnits !== 'number' ||
-    Number.isNaN(minorUnits) ||
-    !Number.isFinite(minorUnits)
+    !Number.isInteger(minorUnits) ||
+    !Number.isSafeInteger(minorUnits)
   ) {
-    return `${currency} 0.00`;
+    throw new Error('Amount in minor units must be a safe integer');
   }
 
-  const absUnits = Math.abs(Math.round(minorUnits));
+  const absUnits = Math.abs(minorUnits);
   const whole = Math.floor(absUnits / 100);
   const cents = (absUnits % 100).toString().padStart(2, '0');
   const formattedWhole = whole.toLocaleString('en-US');
