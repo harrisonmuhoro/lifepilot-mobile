@@ -2,10 +2,11 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { SyncOutboxRepository } from '../../database/repositories/syncOutboxRepository';
 import { withTransaction } from '../../database/sqlite';
 import { generateUUID } from '../../utils/uuid';
-import { isValidCalendarDate } from '../../utils/dates';
+import { isValidCalendarDate, monthRange } from '../../utils/dates';
 import {
   expenseCategoryEnum,
   incomeCategoryEnum,
+  monthSchema,
   transactionCreateSchema,
   transactionListOptionsSchema,
   transactionUpdateSchema,
@@ -14,6 +15,8 @@ import {
 } from '../../schemas/financeSchemas';
 import {
   transactionRowToDomain,
+  type CurrencyMonthlySummary,
+  type MonthlyFinancialSummary,
   type Transaction,
   type TransactionListOptions,
   type TransactionOutboxPayload,
@@ -289,5 +292,87 @@ export class TransactionRepository {
       await this.enqueueTransactionEvent('DELETE', deleted);
       return deleted;
     });
+  }
+
+  /**
+   * Monthly income/expense/net-cash-flow aggregation, computed entirely
+   * in SQLite — never from the bounded history list. Covers every active
+   * transaction in the month regardless of the list LIMIT.
+   *
+   * Currency groups are never combined or converted; NULL currency rows
+   * form their own explicit "unknown" group. Amounts are validated as
+   * safe integers — an unsafe aggregate fails loudly rather than
+   * returning a misleading total.
+   */
+  async getMonthlySummary(month: string): Promise<MonthlyFinancialSummary> {
+    const parsed = monthSchema.parse(month);
+    const { from, toExclusive } = monthRange(parsed);
+
+    interface AggregateRow {
+      currency: string | null;
+      type: string;
+      total_minor: number;
+    }
+
+    // SUM() (integer), never TOTAL() (float). SQLite raises "integer
+    // overflow" itself if the running total exceeds int64 — that error
+    // propagates; we additionally reject anything outside JS's safe
+    // integer range before it can be displayed as money.
+    const rows = await this.db.getAllAsync<AggregateRow>(
+      `SELECT currency, type, SUM(amount_minor) AS total_minor
+       FROM transactions
+       WHERE deleted_at IS NULL
+         AND date >= ?
+         AND date < ?
+       GROUP BY currency, type;`,
+      [from, toExclusive]
+    );
+
+    const byCurrency = new Map<
+      string | null,
+      { incomeMinor: number; expenseMinor: number }
+    >();
+
+    for (const row of rows) {
+      if (!Number.isSafeInteger(row.total_minor)) {
+        throw new Error(
+          `Monthly aggregate for ${parsed} exceeds the safe integer range`
+        );
+      }
+      let bucket = byCurrency.get(row.currency);
+      if (!bucket) {
+        bucket = { incomeMinor: 0, expenseMinor: 0 };
+        byCurrency.set(row.currency, bucket);
+      }
+      // Only income/expense exist post-2.1; guard anyway so an
+      // unexpected type can never corrupt a total.
+      if (row.type === 'income') bucket.incomeMinor += row.total_minor;
+      else if (row.type === 'expense') bucket.expenseMinor += row.total_minor;
+    }
+
+    const currencies: CurrencyMonthlySummary[] = [...byCurrency.entries()]
+      .map(([currency, totals]) => {
+        const netCashFlowMinor = totals.incomeMinor - totals.expenseMinor;
+        if (!Number.isSafeInteger(netCashFlowMinor)) {
+          throw new Error(
+            `Net cash flow for ${parsed} exceeds the safe integer range`
+          );
+        }
+        return {
+          currency,
+          incomeMinor: totals.incomeMinor,
+          expenseMinor: totals.expenseMinor,
+          netCashFlowMinor,
+        };
+      })
+      // Deterministic order: currency code ascending, unknown (NULL)
+      // currency last so real codes are never buried.
+      .sort((a, b) => {
+        if (a.currency === null) return 1;
+        if (b.currency === null) return -1;
+        return a.currency.localeCompare(b.currency);
+      });
+
+    return { month: parsed, currencies };
   }
 }

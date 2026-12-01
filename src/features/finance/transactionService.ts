@@ -1,5 +1,6 @@
 import { ZodError } from 'zod';
 import {
+  monthSchema,
   transactionCreateSchema,
   transactionListOptionsSchema,
   transactionUpdateSchema,
@@ -7,7 +8,12 @@ import {
   type TransactionUpdateInput,
 } from '../../schemas/financeSchemas';
 import { TransactionRepository } from './transactionRepository';
-import type { Transaction, TransactionListOptions } from './types';
+import { currentMonthInNairobi } from '../../utils/dates';
+import type {
+  MonthlyFinancialSummary,
+  Transaction,
+  TransactionListOptions,
+} from './types';
 
 /**
  * Domain orchestration boundary for transactions. Validates all input,
@@ -40,6 +46,21 @@ export class TransactionService {
 
   async delete(id: string): Promise<Transaction> {
     return this.repository.delete(id);
+  }
+
+  /**
+   * Monthly income/expense/net-cash-flow grouped by currency. `month`
+   * must be a valid YYYY-MM calendar month; aggregation runs in SQLite
+   * over ALL active transactions — independent of history pagination.
+   */
+  async getMonthlySummary(month: unknown): Promise<MonthlyFinancialSummary> {
+    const parsed = monthSchema.parse(month);
+    return this.repository.getMonthlySummary(parsed);
+  }
+
+  /** Summary for the current Africa/Nairobi calendar month. */
+  async getCurrentMonthSummary(): Promise<MonthlyFinancialSummary> {
+    return this.repository.getMonthlySummary(currentMonthInNairobi());
   }
 }
 

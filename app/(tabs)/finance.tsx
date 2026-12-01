@@ -10,9 +10,11 @@ import { EmptyState } from '../../src/components/common/EmptyState';
 import { LoadingState } from '../../src/components/common/LoadingState';
 import { ErrorState } from '../../src/components/common/ErrorState';
 import { TransactionRow } from '../../src/components/finance/TransactionRow';
+import { MonthlySummaryCard } from '../../src/components/finance/MonthlySummaryCard';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useFinanceStore } from '../../src/stores/financeStore';
 import type { TransactionFilter } from '../../src/stores/financeStore';
+import { shiftMonth } from '../../src/utils/dates';
 import type { Transaction } from '../../src/features/finance/types';
 
 const FILTERS: { key: TransactionFilter; label: string }[] = [
@@ -51,16 +53,23 @@ export default function FinanceScreen() {
     isMutating,
     error,
     refreshWarning,
+    summaryMonth,
+    summary,
+    summaryLoading,
+    summaryError,
     loadTransactions,
     setFilter,
     deleteTransaction,
+    loadSummary,
+    setSummaryMonth,
   } = useFinanceStore();
 
   // Reload whenever the tab regains focus (e.g. returning from the form).
   useFocusEffect(
     useCallback(() => {
       void loadTransactions();
-    }, [loadTransactions])
+      void loadSummary();
+    }, [loadTransactions, loadSummary])
   );
 
   const openCreate = () => router.push('/transaction-form');
@@ -160,6 +169,20 @@ export default function FinanceScreen() {
           </TouchableOpacity>
         }
       />
+
+      {/* Monthly summary — per-currency income/expenses/net cash flow */}
+      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
+        <MonthlySummaryCard
+          month={summaryMonth}
+          summary={summary}
+          loading={summaryLoading}
+          error={summaryError}
+          onPreviousMonth={() =>
+            void setSummaryMonth(shiftMonth(summaryMonth, -1))
+          }
+          onNextMonth={() => void setSummaryMonth(shiftMonth(summaryMonth, 1))}
+        />
+      </View>
 
       {/* Filter chips */}
       <View
