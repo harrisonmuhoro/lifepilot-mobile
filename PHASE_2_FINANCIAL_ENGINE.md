@@ -131,7 +131,7 @@ Monthly budget envelopes: per-(month, expense category, currency) spending plans
 - Tests: `tests/features/finance/budgetEngine.test.ts` (33 tests on real SQLite — migration schema/uniqueness/upgrade preservation, schema validation, CRUD, deterministic ordering, identity collisions, idempotent soft-delete, outbox atomicity both directions, full envelope math incl. overspend/equality/multi-currency/NULL exclusion/income+deleted+out-of-month exclusion/backdating/edit freshness/>500 rows/overflow), `tests/stores/financeStore.test.ts` (+11 budget tests), `tests/components/finance/financeScreen.test.tsx` (+6 section tests), `tests/components/finance/budgetForm.test.tsx` (6 route tests).
 - Deferred (per spec): rollover/carry-forward, notifications, accounts/transfers, recurring budgets, currency conversion, backend sync of outbox events (Phase 3).
 
-## 8e. Phase 2.6 delivery (branch `feature/phase-2.6-savings-targets`, pending merge)
+## 8e. Phase 2.6 delivery (merged via PR #11, merge commit `a96e8d1`)
 
 Savings targets with **explicit contribution tracking**. Progress is derived ONLY from recorded contributions — never inferred from income, expenses, net cash flow, unspent budgets or assumed balances. A target is a goal, not an account: it never holds a balance and contributions never create transactions. **Migration 006** adds `savings_targets` + `savings_contributions`.
 
