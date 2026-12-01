@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -46,7 +46,6 @@ export default function TaskFormScreen() {
   const { colors, spacing, borderRadius } = useTheme();
 
   const isEditing = Boolean(id);
-  const today = useMemo(() => todayInNairobi(), []);
 
   const [service, setService] = useState<TaskService | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
@@ -81,6 +80,8 @@ export default function TaskFormScreen() {
 
   useEffect(() => {
     if (!service || !id) return;
+    // Computed at load time, not memoized — stays correct across midnight.
+    const today = todayInNairobi();
     (async () => {
       try {
         const task = await service.getById(id);
@@ -111,14 +112,14 @@ export default function TaskFormScreen() {
         setLoadingTask(false);
       }
     })();
-  }, [service, id, today]);
+  }, [service, id]);
 
   const handleSubmit = async () => {
     setFormError(null);
     setSaving(true);
     Keyboard.dismiss();
     try {
-      const dueDate = resolveDueDate(dueChoice, customDate, today);
+      const dueDate = resolveDueDate(dueChoice, customDate, todayInNairobi());
       const trimmedTitle = title.trim();
       const trimmedDesc = description.trim();
 

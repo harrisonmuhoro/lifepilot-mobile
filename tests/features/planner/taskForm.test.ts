@@ -21,8 +21,10 @@ describe('resolveDueDate', () => {
     expect(resolveDueDate('custom', ' 2028-02-29 ', TODAY)).toBe('2028-02-29');
   });
 
-  it('treats empty custom input as no date', () => {
-    expect(resolveDueDate('custom', '   ', TODAY)).toBeNull();
+  it('rejects empty custom input — Pick date requires a date', () => {
+    expect(() => resolveDueDate('custom', '   ', TODAY)).toThrow(
+      'Enter a due date'
+    );
   });
 
   it('rejects invalid custom dates', () => {

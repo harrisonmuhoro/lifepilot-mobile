@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import { View, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { CalendarCheck, Plus } from 'lucide-react-native';
@@ -52,6 +52,7 @@ export default function PlannerScreen() {
     tasks,
     view,
     isLoading,
+    isMutating,
     error,
     loadTasks,
     setView,
@@ -60,7 +61,9 @@ export default function PlannerScreen() {
     deleteTask,
   } = usePlannerStore();
 
-  const today = useMemo(() => todayInNairobi(), []);
+  // Computed per render so labels stay correct if the app stays open
+  // across midnight in Nairobi (no indefinite memoization).
+  const today = todayInNairobi();
 
   // Reload whenever the tab regains focus (e.g. returning from task-form).
   useFocusEffect(
@@ -73,6 +76,16 @@ export default function PlannerScreen() {
   const openEdit = (id: string) =>
     router.push({ pathname: '/task-form', params: { id } });
 
+  // Mutation failures must be visible — never swallowed silently.
+  const runMutation = (promise: Promise<unknown>) => {
+    promise.catch((err) => {
+      Alert.alert(
+        'Task action failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    });
+  };
+
   const handleDelete = (taskId: string, title: string) => {
     Alert.alert(
       'Delete task?',
@@ -82,9 +95,7 @@ export default function PlannerScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () => {
-            void deleteTask(taskId).catch(() => {});
-          },
+          onPress: () => runMutation(deleteTask(taskId)),
         },
       ]
     );
@@ -125,9 +136,10 @@ export default function PlannerScreen() {
             task={task}
             today={today}
             onPress={(t) => openEdit(t.id)}
-            onComplete={(t) => void completeTask(t.id).catch(() => {})}
-            onReopen={(t) => void reopenTask(t.id).catch(() => {})}
+            onComplete={(t) => runMutation(completeTask(t.id))}
+            onReopen={(t) => runMutation(reopenTask(t.id))}
             onDelete={(t) => handleDelete(t.id, t.title)}
+            disabled={isMutating}
           />
         ))}
       </View>

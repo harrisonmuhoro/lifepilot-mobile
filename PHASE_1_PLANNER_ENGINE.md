@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding.
+**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding. Phase 1.3.1 reliability hardening (mutation error surfacing, duplicate-mutation guard, Nairobi date rollover, custom-date validation, doc reconciliation) in progress on `fix/phase-1.3-planner-hardening`.
 **CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
@@ -18,7 +18,9 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 - `tasks` table (migration 001): `id TEXT PK`, `title`, `description`, `status` (`pending|in_progress|completed|archived`), `priority` (`low|medium|high|urgent`), `due_date`, `synced`, `created_at`, `updated_at`, `deleted_at`. Indexes on `status` and `due_date`.
 - Zod schemas: `src/schemas/taskSchemas.ts` (`taskSchema`, `taskPriorityEnum`, `taskStatusEnum`).
 - `SyncOutboxRepository` — enqueue/status/retry primitives ready for task mutations.
-- `app/(tabs)/planner.tsx` — filter chips (Today / Upcoming / All Tasks / Completed) and empty state; **Add Task button and empty-state action are not wired** (`onAction={() => {}}`).
+- `app/(tabs)/planner.tsx` — wired Planner dashboard (PR #4): filter chips backed by the store, real task list, per-filter empty/loading/error states, task count, pull-to-refresh.
+- `app/task-form.tsx` — modal create/edit screen (PR #4).
+- `src/stores/plannerStore.ts` + `src/components/planner/TaskRow.tsx` — UI state and task card (PR #4).
 - `withTransaction`, `generateUUID`, `getDatabase` helpers.
 
 **Delivered in Phase 1.1** (merged into `main` via PR #1, merge commit `6d948d1`):
@@ -29,12 +31,17 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 - Deterministic Today/Upcoming/All/Completed filters with caller-supplied local date.
 - Calendar-valid `YYYY-MM-DD` validation; strict create/update schemas (no status on create; partial updates reject empty payloads and immutable fields).
 
+**Delivered in Phase 1.3** (merged via PR #4, merge commit `b5b9840`):
+
+- Functional Planner UI fully offline: real lists per filter, create/edit modal, complete/reopen, confirmed soft-delete, mutation error alerts, duplicate-mutation guard (`isMutating`), `Africa/Nairobi` today computed per render (no stale-midnight bug).
+- `src/utils/dates.ts` — `todayInNairobi`, `addDays`, `formatDueDate`.
+
 **Remaining gaps:**
 
-- No task screens (create/edit), no wired task list UI, no planner store.
 - Schema lacks: time-of-day, recurrence fields, habit linkage. `due_date` is date-only `YYYY-MM-DD`.
 - Recurrence and reminders deferred to Phase 1.4 pending explicit behavior definitions.
 - No habit model at all (habits are named in the pillar but have no schema; deferred to Phase 6).
+- Phase 1 exit verification (incl. on-device offline check) outstanding.
 
 ## 3. Scope
 

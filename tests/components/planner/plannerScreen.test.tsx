@@ -155,6 +155,36 @@ describe('PlannerScreen', () => {
     expect(deleteTask).toHaveBeenCalledWith('t1');
   });
 
+  it('surfaces mutation failures via an alert instead of swallowing them', async () => {
+    const completeTask = jest.fn().mockRejectedValue(new Error('disk full'));
+    presetStore({ tasks: [makeTask()], completeTask });
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    const component = renderScreen();
+    const toggle = component.root
+      .findAllByType(TouchableOpacity)
+      .find((b: any) =>
+        String(b.props.accessibilityLabel).startsWith('Complete task:')
+      );
+    await act(async () => {
+      toggle.props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith('Task action failed', 'disk full');
+  });
+
+  it('disables task interactions while a mutation is in flight', () => {
+    presetStore({ tasks: [makeTask()], isMutating: true });
+    const component = renderScreen();
+    const rowButton = component.root
+      .findAllByType(TouchableOpacity)
+      .find((b: any) =>
+        String(b.props.accessibilityLabel).startsWith('Edit task:')
+      );
+    expect(rowButton.props.disabled).toBe(true);
+  });
+
   it('completes a pending task via the row toggle', () => {
     const completeTask = jest.fn().mockResolvedValue(makeTask());
     presetStore({ tasks: [makeTask()], completeTask });

@@ -22,7 +22,9 @@ export const resolveDueDate = (
 ): string | null => {
   if (choice === 'custom') {
     const trimmed = customDate.trim();
-    if (!trimmed) return null;
+    if (!trimmed) {
+      throw new Error('Enter a due date or choose No date');
+    }
     const parsed = isoDateSchema.safeParse(trimmed);
     if (!parsed.success) {
       throw new Error('Due date must be a valid date in YYYY-MM-DD format');
