@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) implemented on `feature/phase-2.4-financial-calculations`, PR open pending review/merge. Remaining increments 2.5–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`). Remaining increments 2.5–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -103,7 +103,7 @@ User-facing income/expense management on top of the 2.1 engine. **No migration**
 
 The fixed category taxonomy (`INCOME_CATEGORIES`/`EXPENSE_CATEGORIES`, per-type enums, discriminated-union enforcement, category filtering) shipped in 2.1 and is enforced in the 2.2 form. Product decision stands: fixed categories, no user-defined `categories` table. **No separate 2.3 implementation PR** — this section records the reconciliation only.
 
-## 8c. Phase 2.4 delivery (implemented — PR pending merge)
+## 8c. Phase 2.4 delivery (merged via PR #9, merge commit `83e3f0f`)
 
 Monthly income/expense/net-cash-flow calculations from persisted transactions. **No migration, no new tables** — pure read aggregation.
 
