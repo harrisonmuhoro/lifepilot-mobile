@@ -30,9 +30,10 @@ const nowIso = (): string => new Date().toISOString();
  * if either fails, both roll back. The repository never performs network
  * I/O and never deletes rows physically.
  *
- * Deferred to later Phase 2 increments (semantics already decided):
- * update (atomic UPDATE outbox event, created_at preserved), soft delete
- * (deleted_at), and any reversal/audit-ledger mechanism.
+ * `update` applies a validated partial patch atomically with an UPDATE
+ * outbox event; `delete` is a soft delete (deleted_at) with a DELETE
+ * outbox event and is idempotent. Reversal/audit-ledger semantics remain
+ * deferred per PHASE_2_FINANCIAL_ENGINE.md §7.
  */
 export class TransactionRepository {
   private readonly outbox: SyncOutboxRepository;
