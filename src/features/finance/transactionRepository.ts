@@ -8,9 +8,11 @@ import {
   incomeCategoryEnum,
   monthSchema,
   transactionCreateSchema,
+  transactionHistoryQuerySchema,
   transactionListOptionsSchema,
   transactionUpdateSchema,
   type TransactionCreateInput,
+  type TransactionHistoryQuery,
   type TransactionUpdateInput,
 } from '../../schemas/financeSchemas';
 import {
@@ -18,6 +20,7 @@ import {
   type CurrencyMonthlySummary,
   type MonthlyFinancialSummary,
   type Transaction,
+  type TransactionHistoryPage,
   type TransactionListOptions,
   type TransactionOutboxPayload,
   type TransactionRow,
@@ -206,6 +209,141 @@ export class TransactionRepository {
       [...params, options.limit]
     );
     return rows.map(transactionRowToDomain);
+  }
+
+  /**
+   * Bounded "recent activity" list for the Finance overview — the same
+   * deterministic ordering as `list`, no filters, hard-capped limit.
+   */
+  async getRecent(limit = 5): Promise<Transaction[]> {
+    const bounded = Math.min(Math.max(Math.trunc(limit), 1), 50);
+    return this.list({ limit: bounded });
+  }
+
+  /**
+   * Distinct currencies present in active transactions — feeds the
+   * history screen's currency filter so it never invents options.
+   * `hasUnknown` reports whether NULL-currency rows exist.
+   */
+  async getDistinctCurrencies(): Promise<{
+    codes: string[];
+    hasUnknown: boolean;
+  }> {
+    interface CurrencyRow {
+      currency: string | null;
+    }
+    const rows = await this.db.getAllAsync<CurrencyRow>(
+      `SELECT DISTINCT currency FROM transactions
+       WHERE deleted_at IS NULL ORDER BY currency ASC;`
+    );
+    const codes = rows
+      .map((r) => r.currency)
+      .filter((c): c is string => c !== null)
+      .sort((a, b) => a.localeCompare(b));
+    return { codes, hasUnknown: rows.some((r) => r.currency === null) };
+  }
+
+  /**
+   * Escape LIKE wildcards so user search text is always literal.
+   * ESCAPE '\\' is declared in the query.
+   */
+  private escapeLike(term: string): string {
+    return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  }
+
+  /**
+   * Filtered, searched, keyset-paginated transaction history
+   * (Phase 2.7). All filtering happens in SQLite — the client never
+   * loads the full history to filter in JavaScript.
+   *
+   * Ordering is `date DESC, created_at DESC, id ASC`; the cursor
+   * encodes the last row's key (`date|created_at|id`) so pages never
+   * duplicate or skip rows even when new transactions arrive.
+   * `currency: 'unknown'` selects NULL-currency rows explicitly.
+   */
+  async searchTransactions(
+    rawQuery: TransactionHistoryQuery
+  ): Promise<TransactionHistoryPage> {
+    const query = transactionHistoryQuerySchema.parse(rawQuery);
+
+    const conditions: string[] = ['deleted_at IS NULL'];
+    const params: (string | number)[] = [];
+
+    if (query.type !== undefined) {
+      conditions.push('type = ?');
+      params.push(query.type);
+    }
+    if (query.category !== undefined) {
+      conditions.push('category = ?');
+      params.push(query.category);
+    }
+    if (query.currency === 'unknown') {
+      conditions.push('currency IS NULL');
+    } else if (query.currency !== undefined) {
+      conditions.push('currency = ?');
+      params.push(query.currency);
+    }
+
+    // `from`/`to` arrive already resolved — the service layer maps
+    // date presets to concrete calendar bounds (Africa/Nairobi).
+    if (query.from !== undefined) {
+      conditions.push('date >= ?');
+      params.push(query.from);
+    }
+    if (query.to !== undefined) {
+      conditions.push('date <= ?');
+      params.push(query.to);
+    }
+
+    if (query.search !== undefined && query.search.length > 0) {
+      // LOWER() on the column needs a lowercased pattern for
+      // case-insensitive matching.
+      const pattern = `%${this.escapeLike(query.search.toLowerCase())}%`;
+      conditions.push(
+        "(LOWER(description) LIKE ? ESCAPE '\\' OR LOWER(category) LIKE ? ESCAPE '\\')"
+      );
+      params.push(pattern, pattern);
+    }
+
+    // Keyset cursor: strictly-after the last row of the previous page.
+    if (query.cursor !== undefined) {
+      const parts = query.cursor.split('|');
+      if (parts.length !== 3) {
+        throw new Error('Invalid history cursor');
+      }
+      const [cDate, cCreated, cId] = parts;
+      if (
+        cDate === undefined ||
+        cCreated === undefined ||
+        cId === undefined ||
+        !isValidCalendarDate(cDate)
+      ) {
+        throw new Error('Invalid history cursor');
+      }
+      conditions.push(
+        '(date < ? OR (date = ? AND created_at < ?) OR (date = ? AND created_at = ? AND id > ?))'
+      );
+      params.push(cDate, cDate, cCreated, cDate, cCreated, cId);
+    }
+
+    // Fetch one extra row to detect whether another page exists.
+    const rows = await this.db.getAllAsync<TransactionRow>(
+      `SELECT * FROM transactions
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY date DESC, created_at DESC, id ASC
+       LIMIT ?;`,
+      [...params, query.limit + 1]
+    );
+
+    const hasMore = rows.length > query.limit;
+    const pageRows = hasMore ? rows.slice(0, query.limit) : rows;
+    const items = pageRows.map(transactionRowToDomain);
+
+    const last = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && last ? `${last.date}|${last.created_at}|${last.id}` : null;
+
+    return { items, nextCursor };
   }
 
   async update(

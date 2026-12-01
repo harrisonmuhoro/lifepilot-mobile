@@ -93,6 +93,14 @@ const presetStore = (over: Record<string, unknown> = {}) => {
     deleteTransaction: jest.fn().mockResolvedValue(makeTransaction()),
     loadSummary: jest.fn().mockResolvedValue(undefined),
     setSummaryMonth: jest.fn().mockResolvedValue(undefined),
+    recentTransactions: [],
+    recentLoading: false,
+    recentError: null,
+    loadRecent: jest.fn().mockResolvedValue(undefined),
+    expenseBreakdown: [],
+    breakdownLoading: false,
+    breakdownError: null,
+    loadBreakdown: jest.fn().mockResolvedValue(undefined),
     ...over,
   });
 };
@@ -129,9 +137,9 @@ describe('FinanceScreen', () => {
     jest.restoreAllMocks();
   });
 
-  it('renders real transactions from the store with a count', () => {
+  it('renders recent transactions from the store', () => {
     presetStore({
-      transactions: [
+      recentTransactions: [
         makeTransaction(),
         makeTransaction({
           id: 'txn-2',
@@ -144,18 +152,18 @@ describe('FinanceScreen', () => {
     });
     const component = renderScreen();
     const json = textContent(component);
+    expect(json).toContain('Recent transactions');
     expect(json).toContain('Food');
     expect(json).toContain('Salary');
     expect(json).toContain('November salary');
-    expect(json).toMatch(/2\s+transactions/);
     // No hardcoded placeholder totals.
     expect(json).not.toContain('KES 0.00');
   });
 
-  it('shows a filter-specific empty state with a working record action', () => {
-    presetStore({ filter: 'income', transactions: [] });
+  it('shows the empty state with a working record action', () => {
+    presetStore({ recentTransactions: [] });
     const component = renderScreen();
-    expect(textContent(component)).toContain('No income recorded');
+    expect(textContent(component)).toContain('No transactions yet');
 
     // EmptyState action navigates to the transaction form — locate the
     // Button by its title prop, then press its inner TouchableOpacity.
@@ -168,29 +176,29 @@ describe('FinanceScreen', () => {
   });
 
   it('shows the loading state instead of a premature empty state', () => {
-    presetStore({ isLoading: true, transactions: [] });
+    presetStore({ recentLoading: true, recentTransactions: [] });
     const component = renderScreen();
-    expect(textContent(component)).toContain('Loading transactions');
+    expect(textContent(component)).toContain('Loading recent transactions');
     expect(textContent(component)).not.toContain('No transactions yet');
   });
 
   it('shows an error state when loading fails', () => {
-    presetStore({ error: 'db gone' });
+    presetStore({ recentError: 'db gone' });
     const component = renderScreen();
     expect(textContent(component)).toContain('db gone');
   });
 
   it('shows the refresh warning after a persisted mutation with stale list', () => {
     presetStore({
-      transactions: [makeTransaction()],
+      recentTransactions: [makeTransaction()],
       refreshWarning: 'Saved, but the transaction list could not be refreshed.',
     });
     const component = renderScreen();
     expect(textContent(component)).toContain('could not be refreshed');
   });
 
-  it('navigates to create and edit routes', () => {
-    presetStore({ transactions: [makeTransaction()] });
+  it('navigates to create, edit and the full history routes', () => {
+    presetStore({ recentTransactions: [makeTransaction()] });
     const component = renderScreen();
 
     const addButton = findButton(component, 'Add transaction');
@@ -207,25 +215,18 @@ describe('FinanceScreen', () => {
       pathname: '/transaction-form',
       params: { id: 'txn-1' },
     });
-  });
 
-  it('switches filters through the store', () => {
-    const setFilter = jest.fn().mockResolvedValue(undefined);
-    presetStore({ setFilter });
-    const component = renderScreen();
-
-    const incomeChip = findButton(component, 'Filter: Income');
-    act(() => incomeChip.props.onPress());
-    expect(setFilter).toHaveBeenCalledWith('income');
-
-    const expenseChip = findButton(component, 'Filter: Expenses');
-    act(() => expenseChip.props.onPress());
-    expect(setFilter).toHaveBeenCalledWith('expense');
+    const viewAll = findButton(component, 'View all transactions');
+    act(() => viewAll.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/transaction-history');
   });
 
   it('confirms before deleting and cancel does not mutate', () => {
     const deleteTransaction = jest.fn().mockResolvedValue(makeTransaction());
-    presetStore({ transactions: [makeTransaction()], deleteTransaction });
+    presetStore({
+      recentTransactions: [makeTransaction()],
+      deleteTransaction,
+    });
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
     const component = renderScreen();
@@ -256,7 +257,10 @@ describe('FinanceScreen', () => {
     const deleteTransaction = jest
       .fn()
       .mockRejectedValue(new Error('disk full'));
-    presetStore({ transactions: [makeTransaction()], deleteTransaction });
+    presetStore({
+      recentTransactions: [makeTransaction()],
+      deleteTransaction,
+    });
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
     const component = renderScreen();
@@ -285,7 +289,10 @@ describe('FinanceScreen', () => {
   });
 
   it('disables transaction interactions while a mutation is in flight', () => {
-    presetStore({ transactions: [makeTransaction()], isMutating: true });
+    presetStore({
+      recentTransactions: [makeTransaction()],
+      isMutating: true,
+    });
     const component = renderScreen();
     const row = component.root
       .findAllByType(TouchableOpacity)
@@ -495,6 +502,53 @@ describe('FinanceScreen', () => {
       expect(add.props.disabled).toBe(true);
       const edit = findButton(component, 'Edit budget: Food');
       expect(edit.props.disabled).toBe(true);
+    });
+  });
+
+  describe('expense breakdown card', () => {
+    const breakdown = [
+      {
+        currency: 'KES',
+        totalMinor: 10000,
+        categories: [
+          { category: 'food', totalMinor: 6000, sharePercent: 60 },
+          { category: 'transport', totalMinor: 4000, sharePercent: 40 },
+        ],
+      },
+    ];
+
+    it('renders per-currency category totals and shares', () => {
+      presetStore({ expenseBreakdown: breakdown });
+      const component = renderScreen();
+      const json = textContent(component);
+      expect(json).toContain('Spending by category');
+      expect(json).toContain('KES');
+      expect(json).toContain('Food');
+      expect(json).toContain('Transport');
+      // RN splits text children — match the percent across nodes.
+      expect(json).toMatch(/60\s*%/);
+      expect(json).toMatch(/40\s*%/);
+    });
+
+    it('shows empty, loading and error states', () => {
+      presetStore({ expenseBreakdown: [] });
+      let component = renderScreen();
+      expect(textContent(component)).toContain(
+        'No expenses recorded for this month'
+      );
+
+      presetStore({ breakdownLoading: true });
+      component = renderScreen();
+      expect(textContent(component)).toContain('Loading breakdown');
+
+      const loadBreakdown = jest.fn().mockResolvedValue(undefined);
+      presetStore({
+        breakdownLoading: false,
+        breakdownError: 'aggregate broke',
+        loadBreakdown,
+      });
+      component = renderScreen();
+      expect(textContent(component)).toContain('aggregate broke');
     });
   });
 });

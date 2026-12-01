@@ -166,6 +166,92 @@ export type TransactionListOptionsInput = z.infer<
 >;
 
 /**
+ * Date-range presets for the transaction-history screen. 'custom'
+ * requires explicit `from`/`to`; the other presets resolve to concrete
+ * calendar bounds in the service layer (Africa/Nairobi months).
+ */
+export const TRANSACTION_DATE_PRESETS = [
+  'all',
+  'this_month',
+  'last_month',
+  'custom',
+] as const;
+export const transactionDatePresetEnum = z.enum(TRANSACTION_DATE_PRESETS);
+export type TransactionDatePreset = z.infer<typeof transactionDatePresetEnum>;
+
+/** 'unknown' is an explicit filter for NULL-currency (unlabeled) rows. */
+const historyCurrencySchema = z.union([
+  currencyCodeSchema,
+  z.literal('unknown'),
+]);
+
+/**
+ * Transaction-history query (Phase 2.7). Filtering, searching and
+ * pagination all happen in SQLite — the client never loads the full
+ * history to filter in JavaScript. `cursor` is an opaque keyset token
+ * returned by the repository; `limit` is page-bounded.
+ */
+export const transactionHistoryQuerySchema = z
+  .object({
+    type: transactionTypeEnum.optional(),
+    category: z.union([incomeCategoryEnum, expenseCategoryEnum]).optional(),
+    currency: historyCurrencySchema.optional(),
+    /** Case-insensitive match against description and category. */
+    search: z.string().trim().max(100).optional(),
+    datePreset: transactionDatePresetEnum.default('all'),
+    /** Required (and only meaningful) when datePreset is 'custom'. */
+    from: isoDateSchema.optional(),
+    to: isoDateSchema.optional(),
+    /** Page size — bounded so a page can never be unbounded. */
+    limit: z.number().int().min(1).max(100).default(50),
+    cursor: z.string().min(1).max(200).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    // A category must belong to the selected type's taxonomy.
+    if (data.type === 'income' && data.category) {
+      if (!incomeCategoryEnum.safeParse(data.category).success) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['category'],
+          message: 'Category is not valid for income',
+        });
+      }
+    }
+    if (data.type === 'expense' && data.category) {
+      if (!expenseCategoryEnum.safeParse(data.category).success) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['category'],
+          message: 'Category is not valid for expense',
+        });
+      }
+    }
+    if (data.datePreset === 'custom') {
+      if (!data.from || !data.to) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['from'],
+          message: 'Custom date range requires from and to',
+        });
+      } else if (data.from > data.to) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['to'],
+          message: 'End date cannot precede start date',
+        });
+      }
+    }
+  });
+
+export type TransactionHistoryQueryInput = z.input<
+  typeof transactionHistoryQuerySchema
+>;
+export type TransactionHistoryQuery = z.infer<
+  typeof transactionHistoryQuerySchema
+>;
+
+/**
  * Budget envelopes (Phase 2.5). A budget is a monthly spending plan for
  * ONE expense category in ONE explicit currency — never an account
  * balance, never a restriction on recording expenses.

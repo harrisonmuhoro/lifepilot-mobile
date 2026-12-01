@@ -10,14 +10,20 @@ import { TransactionService } from '../features/finance/transactionService';
 import type {
   Budget,
   BudgetEnvelope,
+  CurrencyExpenseBreakdown,
   MonthlyFinancialSummary,
   SavingsContribution,
   SavingsTarget,
   SavingsTargetProgress,
   Transaction,
+  TransactionHistoryPage,
   TransactionListOptions,
   TransactionType,
 } from '../features/finance/types';
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+} from '../schemas/financeSchemas';
 import type {
   BudgetCreateRequest,
   BudgetUpdateRequest,
@@ -26,7 +32,10 @@ import type {
   SavingsTargetCreateRequest,
   SavingsTargetListOptions,
   SavingsTargetUpdateRequest,
+  TransactionCategory,
   TransactionCreateRequest,
+  TransactionDatePreset,
+  TransactionHistoryQueryInput,
   TransactionUpdateRequest,
 } from '../schemas/financeSchemas';
 import { currentMonthInNairobi, isValidMonth } from '../utils/dates';
@@ -93,6 +102,19 @@ export type TransactionFilter = 'all' | TransactionType;
 /** Lifecycle filter for the savings overview. 'all' includes archived. */
 export type SavingsFilter = 'active' | 'completed' | 'archived' | 'all';
 
+/** Filter state for the dedicated transaction-history screen. */
+export interface HistoryFilters {
+  type?: TransactionType;
+  category?: TransactionCategory;
+  /** ISO code, or 'unknown' for NULL-currency rows. */
+  currency?: string;
+  datePreset: TransactionDatePreset;
+  from?: string;
+  to?: string;
+  /** Raw search text; blank means unfiltered. */
+  search: string;
+}
+
 interface FinanceState {
   transactions: Transaction[];
   filter: TransactionFilter;
@@ -130,6 +152,25 @@ interface FinanceState {
   targetDetail: SavingsTargetProgress | null;
   targetDetailLoading: boolean;
   targetDetailError: string | null;
+  /** Bounded recent-activity list for the Finance overview. */
+  recentTransactions: Transaction[];
+  recentLoading: boolean;
+  recentError: string | null;
+  /** Expense-category breakdown for the selected summary month. */
+  expenseBreakdown: CurrencyExpenseBreakdown[];
+  breakdownLoading: boolean;
+  breakdownError: string | null;
+  /** Distinct currencies for the history filter (null until loaded). */
+  historyCurrencies: { codes: string[]; hasUnknown: boolean } | null;
+  /** Transaction-history screen state. */
+  historyFilters: HistoryFilters;
+  historyItems: Transaction[];
+  historyNextCursor: string | null;
+  historyLoading: boolean;
+  historyLoadingMore: boolean;
+  historyError: string | null;
+  /** True once the first history page has loaded — gates refreshes. */
+  historyLoaded: boolean;
   loadTransactions: () => Promise<void>;
   setFilter: (filter: TransactionFilter) => Promise<void>;
   createTransaction: (input: TransactionCreateRequest) => Promise<Transaction>;
@@ -175,6 +216,20 @@ interface FinanceState {
     input: SavingsContributionUpdateRequest
   ) => Promise<SavingsContribution>;
   deleteContribution: (id: string) => Promise<SavingsContribution>;
+  /** Loads the bounded recent-transactions list for the overview. */
+  loadRecent: () => Promise<void>;
+  /** Loads the expense-category breakdown for the summary month. */
+  loadBreakdown: () => Promise<void>;
+  /** Loads distinct currencies for the history filter. */
+  loadHistoryCurrencies: () => Promise<void>;
+  /** Updates history filters and reloads from the first page. */
+  setHistoryFilters: (patch: Partial<HistoryFilters>) => Promise<void>;
+  /** Sets the raw search text; pair with reloadHistory (debounced). */
+  setHistorySearch: (search: string) => void;
+  /** (Re)loads the first page of filtered history. */
+  reloadHistory: () => Promise<void>;
+  /** Appends the next page using the stored cursor. */
+  loadMoreHistory: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -188,6 +243,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
   let summarySeq = 0;
   // Same stale-response guard for budget loads.
   let budgetSeq = 0;
+  // Stale-response guards for breakdown, recent and history loads.
+  let breakdownSeq = 0;
+  let recentSeq = 0;
+  let historySeq = 0;
 
   const loadBudgetsFor = async (month: string) => {
     const seq = ++budgetSeq;
@@ -221,6 +280,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       const summary = await service.getMonthlySummary(month);
       if (seq !== summarySeq) return; // superseded by a newer selection
       set({ summary, summaryLoading: false });
+      // Category breakdown follows the same selected month.
+      void loadBreakdownFor(month);
     } catch (err) {
       if (seq !== summarySeq) return;
       const message =
@@ -272,14 +333,138 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
             'Saved, but the transaction list could not be refreshed.',
         });
       }
-      // Transaction changes affect budget spending — refresh envelopes
-      // if they have been loaded, without disturbing this mutation.
+      // Transaction changes affect every derived financial view —
+      // refresh them best-effort; a refresh failure must never look
+      // like a failed mutation.
       if (get().budgetsLoaded) {
         void loadBudgetsFor(get().summaryMonth);
       }
+      void refreshDerivedAfterMutation();
       return result;
     } finally {
       set({ isMutating: false });
+    }
+  };
+
+  /** Best-effort refresh of every view derived from transactions. */
+  const refreshDerivedAfterMutation = async () => {
+    try {
+      const service = await ensureService();
+      const month = get().summaryMonth;
+      const tasks: Promise<unknown>[] = [];
+
+      // Monthly summary (always relevant on the Finance tab).
+      tasks.push(
+        service
+          .getMonthlySummary(month)
+          .then((summary) => set({ summary, summaryError: null }))
+          .catch((err) => {
+            logger.error(TAG, 'Summary refresh after mutation failed', err);
+            set({
+              summaryError:
+                err instanceof Error ? err.message : 'Failed to load summary',
+            });
+          })
+      );
+      tasks.push(loadBreakdownFor(month));
+      tasks.push(loadRecentFor());
+      if (get().historyLoaded) {
+        tasks.push(loadHistoryPage(false));
+      }
+      await Promise.all(tasks);
+    } catch (err) {
+      // A refresh failure must never surface as a mutation failure.
+      logger.error(TAG, 'Derived refresh after mutation failed', err);
+    }
+  };
+
+  const loadBreakdownFor = async (month: string) => {
+    const seq = ++breakdownSeq;
+    set({ breakdownLoading: true, breakdownError: null });
+    try {
+      const service = await ensureService();
+      const expenseBreakdown = await service.getExpenseBreakdown(month);
+      if (seq !== breakdownSeq) return;
+      set({ expenseBreakdown, breakdownLoading: false });
+    } catch (err) {
+      if (seq !== breakdownSeq) return;
+      const message =
+        err instanceof Error ? err.message : 'Failed to load breakdown';
+      logger.error(TAG, 'Failed to load expense breakdown', err);
+      set({ breakdownError: message, breakdownLoading: false });
+    }
+  };
+
+  const loadRecentFor = async () => {
+    const seq = ++recentSeq;
+    set({ recentLoading: true, recentError: null });
+    try {
+      const service = await ensureService();
+      const recentTransactions = await service.getRecentTransactions(5);
+      if (seq !== recentSeq) return;
+      set({ recentTransactions, recentLoading: false });
+    } catch (err) {
+      if (seq !== recentSeq) return;
+      const message =
+        err instanceof Error ? err.message : 'Failed to load recent';
+      logger.error(TAG, 'Failed to load recent transactions', err);
+      set({ recentError: message, recentLoading: false });
+    }
+  };
+
+  const historyQueryFor = (
+    filters: HistoryFilters,
+    cursor?: string
+  ): TransactionHistoryQueryInput => ({
+    type: filters.type,
+    category: filters.category,
+    currency: filters.currency,
+    search:
+      filters.search.trim().length > 0 ? filters.search.trim() : undefined,
+    datePreset: filters.datePreset,
+    from: filters.datePreset === 'custom' ? filters.from : undefined,
+    to: filters.datePreset === 'custom' ? filters.to : undefined,
+    limit: 50,
+    cursor,
+  });
+
+  /** Loads one history page; append=false replaces, true appends. */
+  const loadHistoryPage = async (append: boolean) => {
+    const seq = ++historySeq;
+    const filters = get().historyFilters;
+    const cursor = append ? (get().historyNextCursor ?? undefined) : undefined;
+    if (append && !cursor) return;
+    set({
+      historyLoading: append ? get().historyLoading : true,
+      historyLoadingMore: append,
+      historyError: null,
+    });
+    try {
+      const service = await ensureService();
+      const page: TransactionHistoryPage = await service.searchTransactions(
+        historyQueryFor(filters, cursor)
+      );
+      if (seq !== historySeq) return;
+      set({
+        historyItems: append
+          ? [...get().historyItems, ...page.items]
+          : page.items,
+        historyNextCursor: page.nextCursor,
+        historyLoading: false,
+        historyLoadingMore: false,
+        historyError: null,
+        historyLoaded: true,
+      });
+    } catch (err) {
+      if (seq !== historySeq) return;
+      const message =
+        err instanceof Error ? err.message : 'Failed to load history';
+      logger.error(TAG, 'Failed to load transaction history', err);
+      set({
+        historyError: message,
+        historyLoading: false,
+        historyLoadingMore: false,
+      });
     }
   };
 
@@ -501,6 +686,20 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     targetDetail: null,
     targetDetailLoading: false,
     targetDetailError: null,
+    recentTransactions: [],
+    recentLoading: false,
+    recentError: null,
+    expenseBreakdown: [],
+    breakdownLoading: false,
+    breakdownError: null,
+    historyCurrencies: null,
+    historyFilters: { datePreset: 'all', search: '' },
+    historyItems: [],
+    historyNextCursor: null,
+    historyLoading: false,
+    historyLoadingMore: false,
+    historyError: null,
+    historyLoaded: false,
 
     loadTransactions: async () => {
       set({ isLoading: true, error: null });
@@ -663,6 +862,46 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       );
     },
 
+    loadRecent: () => loadRecentFor(),
+
+    loadBreakdown: () => loadBreakdownFor(get().summaryMonth),
+
+    loadHistoryCurrencies: async () => {
+      try {
+        const service = await ensureService();
+        const historyCurrencies = await service.getTransactionCurrencies();
+        set({ historyCurrencies });
+      } catch (err) {
+        logger.error(TAG, 'Failed to load history currencies', err);
+      }
+    },
+
+    setHistoryFilters: async (patch) => {
+      // Changing type can invalidate the selected category — reconcile.
+      const next = { ...get().historyFilters, ...patch };
+      if (patch.type !== undefined && patch.category === undefined) {
+        const incomeCategories = new Set<string>(INCOME_CATEGORIES);
+        const expenseCategories = new Set<string>(EXPENSE_CATEGORIES);
+        const valid =
+          next.type === 'income'
+            ? incomeCategories.has(next.category ?? '')
+            : next.type === 'expense'
+              ? expenseCategories.has(next.category ?? '')
+              : next.category !== undefined;
+        if (!valid) next.category = undefined;
+      }
+      set({ historyFilters: next });
+      await loadHistoryPage(false);
+    },
+
+    setHistorySearch: (search) => {
+      set({ historyFilters: { ...get().historyFilters, search } });
+    },
+
+    reloadHistory: () => loadHistoryPage(false),
+
+    loadMoreHistory: () => loadHistoryPage(true),
+
     clearError: () =>
       set({
         error: null,
@@ -673,6 +912,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         savingsError: null,
         savingsRefreshWarning: null,
         contributionsError: null,
+        recentError: null,
+        breakdownError: null,
+        historyError: null,
       }),
   };
 });

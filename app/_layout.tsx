@@ -92,6 +92,10 @@ export default function RootLayout() {
           name="savings-target-details"
           options={{ headerShown: false }}
         />
+        <Stack.Screen
+          name="transaction-history"
+          options={{ headerShown: false }}
+        />
       </Stack>
     </QueryClientProvider>
   );

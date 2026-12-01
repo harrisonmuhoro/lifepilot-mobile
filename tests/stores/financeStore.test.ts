@@ -586,4 +586,267 @@ describe('financeStore', () => {
       expect(budgetService.getMonthlyBudgets).toHaveBeenCalledWith('2026-12');
     });
   });
+
+  describe('recent transactions & expense breakdown', () => {
+    const makeOverviewService = () =>
+      ({
+        ...makeService(),
+        getRecentTransactions: jest.fn().mockResolvedValue([sampleTransaction]),
+        getExpenseBreakdown: jest.fn().mockResolvedValue([
+          {
+            currency: 'KES',
+            totalMinor: 10000,
+            categories: [
+              { category: 'food', totalMinor: 6000, sharePercent: 60 },
+              { category: 'transport', totalMinor: 4000, sharePercent: 40 },
+            ],
+          },
+        ]),
+      }) as unknown as TransactionService;
+
+    it('loadRecent populates the bounded recent list', async () => {
+      const service = makeOverviewService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().loadRecent();
+
+      expect(service.getRecentTransactions).toHaveBeenCalledWith(5);
+      expect(useFinanceStore.getState().recentTransactions).toEqual([
+        sampleTransaction,
+      ]);
+      expect(useFinanceStore.getState().recentError).toBeNull();
+      expect(useFinanceStore.getState().recentLoading).toBe(false);
+    });
+
+    it('loadSummary also loads the breakdown for the same month', async () => {
+      const service = makeOverviewService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().loadSummary();
+      // Breakdown load is fired without blocking the summary write.
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(service.getExpenseBreakdown).toHaveBeenCalledWith('2026-12');
+      expect(useFinanceStore.getState().expenseBreakdown).toHaveLength(1);
+      expect(useFinanceStore.getState().breakdownError).toBeNull();
+    });
+
+    it('breakdown failure is isolated from the summary', async () => {
+      const service = {
+        getMonthlySummary: jest.fn().mockResolvedValue(sampleSummary),
+        getExpenseBreakdown: jest
+          .fn()
+          .mockRejectedValue(new Error('breakdown broke')),
+      } as unknown as TransactionService;
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().loadSummary();
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(useFinanceStore.getState().summary).toEqual(sampleSummary);
+      expect(useFinanceStore.getState().summaryError).toBeNull();
+      expect(useFinanceStore.getState().breakdownError).toBe('breakdown broke');
+    });
+
+    it('loadBreakdown accepts the current summary month', async () => {
+      const service = makeOverviewService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().loadBreakdown();
+
+      expect(service.getExpenseBreakdown).toHaveBeenCalledWith('2026-12');
+    });
+  });
+
+  describe('transaction history', () => {
+    const page = (ids: string[], nextCursor: string | null = null) => ({
+      items: ids.map((id) => ({ ...sampleTransaction, id })),
+      nextCursor,
+    });
+
+    const makeHistoryService = () =>
+      ({
+        ...makeService(),
+        searchTransactions: jest.fn().mockResolvedValue(page(['t1', 't2'])),
+        getTransactionCurrencies: jest
+          .fn()
+          .mockResolvedValue({ codes: ['KES', 'USD'], hasUnknown: true }),
+      }) as unknown as TransactionService;
+
+    beforeEach(() => {
+      useFinanceStore.setState({
+        historyFilters: { datePreset: 'all', search: '' },
+        historyItems: [],
+        historyNextCursor: null,
+        historyLoading: false,
+        historyLoadingMore: false,
+        historyError: null,
+        historyLoaded: false,
+        historyCurrencies: null,
+      });
+    });
+
+    it('reloadHistory loads the first page with default filters', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().reloadHistory();
+
+      expect(service.searchTransactions).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 50, datePreset: 'all' })
+      );
+      const state = useFinanceStore.getState();
+      expect(state.historyItems.map((t) => t.id)).toEqual(['t1', 't2']);
+      expect(state.historyLoaded).toBe(true);
+      expect(state.historyLoading).toBe(false);
+    });
+
+    it('setHistoryFilters merges the patch and reloads from page one', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+      (service.searchTransactions as jest.Mock)
+        .mockResolvedValueOnce(page(['a']))
+        .mockResolvedValueOnce(page(['b']));
+
+      await useFinanceStore.getState().setHistoryFilters({ type: 'expense' });
+      await useFinanceStore.getState().setHistoryFilters({ currency: 'KES' });
+
+      expect(useFinanceStore.getState().historyFilters).toMatchObject({
+        type: 'expense',
+        currency: 'KES',
+        datePreset: 'all',
+      });
+      expect(service.searchTransactions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'expense', currency: 'KES' })
+      );
+      expect(useFinanceStore.getState().historyItems[0]?.id).toBe('b');
+    });
+
+    it('changing type reconciles an incompatible category', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().setHistoryFilters({ category: 'food' });
+      expect(useFinanceStore.getState().historyFilters.category).toBe('food');
+
+      // 'food' is an expense category — switching to income drops it.
+      await useFinanceStore.getState().setHistoryFilters({ type: 'income' });
+      expect(
+        useFinanceStore.getState().historyFilters.category
+      ).toBeUndefined();
+
+      // 'salary' survives the income filter.
+      await useFinanceStore
+        .getState()
+        .setHistoryFilters({ category: 'salary' });
+      await useFinanceStore.getState().setHistoryFilters({ type: 'expense' });
+      expect(
+        useFinanceStore.getState().historyFilters.category
+      ).toBeUndefined();
+    });
+
+    it('loadMoreHistory appends the next page via cursor', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+      (service.searchTransactions as jest.Mock)
+        .mockResolvedValueOnce(page(['a', 'b'], 'cursor-1'))
+        .mockResolvedValueOnce(page(['c']));
+
+      await useFinanceStore.getState().reloadHistory();
+      await useFinanceStore.getState().loadMoreHistory();
+
+      expect(service.searchTransactions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ cursor: 'cursor-1' })
+      );
+      expect(useFinanceStore.getState().historyItems.map((t) => t.id)).toEqual([
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(useFinanceStore.getState().historyNextCursor).toBeNull();
+    });
+
+    it('does not request another page at end of results', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().reloadHistory();
+      const calls = (service.searchTransactions as jest.Mock).mock.calls.length;
+      await useFinanceStore.getState().loadMoreHistory();
+      expect((service.searchTransactions as jest.Mock).mock.calls.length).toBe(
+        calls
+      );
+    });
+
+    it('drops stale history responses when filters change quickly', async () => {
+      const resolvers: ((v: unknown) => void)[] = [];
+      const service = {
+        searchTransactions: jest.fn().mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              resolvers.push(resolve);
+            })
+        ),
+      } as unknown as TransactionService;
+      setFinanceServiceForTesting(service);
+
+      const first = useFinanceStore.getState().reloadHistory();
+      const second = useFinanceStore
+        .getState()
+        .setHistoryFilters({ type: 'income' });
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      resolvers[1]?.(page(['new']));
+      resolvers[0]?.(page(['stale']));
+      await Promise.all([first, second]);
+
+      expect(useFinanceStore.getState().historyItems[0]?.id).toBe('new');
+      expect(useFinanceStore.getState().historyLoading).toBe(false);
+    });
+
+    it('surfaces page-load errors without clearing existing items', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+      await useFinanceStore.getState().reloadHistory();
+      expect(useFinanceStore.getState().historyItems).toHaveLength(2);
+
+      (service.searchTransactions as jest.Mock).mockRejectedValue(
+        new Error('history broke')
+      );
+      await useFinanceStore.getState().reloadHistory();
+
+      expect(useFinanceStore.getState().historyError).toBe('history broke');
+      expect(useFinanceStore.getState().historyItems).toHaveLength(2);
+      expect(useFinanceStore.getState().historyLoading).toBe(false);
+    });
+
+    it('a transaction mutation refreshes the loaded history', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+      await useFinanceStore.getState().reloadHistory();
+      (service.searchTransactions as jest.Mock).mockClear();
+
+      await useFinanceStore.getState().deleteTransaction('txn-1');
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(service.searchTransactions).toHaveBeenCalled();
+    });
+
+    it('loadHistoryCurrencies stores the distinct currency options', async () => {
+      const service = makeHistoryService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().loadHistoryCurrencies();
+
+      expect(useFinanceStore.getState().historyCurrencies).toEqual({
+        codes: ['KES', 'USD'],
+        hasUnknown: true,
+      });
+    });
+  });
 });

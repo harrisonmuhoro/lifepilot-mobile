@@ -2,16 +2,25 @@ import { ZodError } from 'zod';
 import {
   monthSchema,
   transactionCreateSchema,
+  transactionHistoryQuerySchema,
   transactionListOptionsSchema,
   transactionUpdateSchema,
   type TransactionCreateInput,
+  type TransactionHistoryQueryInput,
   type TransactionUpdateInput,
 } from '../../schemas/financeSchemas';
 import { TransactionRepository } from './transactionRepository';
-import { currentMonthInNairobi } from '../../utils/dates';
+import {
+  addDays,
+  currentMonthInNairobi,
+  monthRange,
+  shiftMonth,
+} from '../../utils/dates';
 import type {
+  CurrencyExpenseBreakdown,
   MonthlyFinancialSummary,
   Transaction,
+  TransactionHistoryPage,
   TransactionListOptions,
 } from './types';
 
@@ -61,6 +70,134 @@ export class TransactionService {
   /** Summary for the current Africa/Nairobi calendar month. */
   async getCurrentMonthSummary(): Promise<MonthlyFinancialSummary> {
     return this.repository.getMonthlySummary(currentMonthInNairobi());
+  }
+
+  /**
+   * Bounded recent-activity list for the Finance overview.
+   */
+  async getRecentTransactions(limit = 5): Promise<Transaction[]> {
+    return this.repository.getRecent(limit);
+  }
+
+  /**
+   * Distinct currencies present in active transactions — feeds the
+   * history screen's currency filter.
+   */
+  async getTransactionCurrencies(): Promise<{
+    codes: string[];
+    hasUnknown: boolean;
+  }> {
+    return this.repository.getDistinctCurrencies();
+  }
+
+  /**
+   * Filtered, searched, cursor-paginated history. Date presets are
+   * resolved here to concrete Africa/Nairobi calendar bounds before
+   * the repository sees the query.
+   */
+  async searchTransactions(
+    rawQuery: TransactionHistoryQueryInput
+  ): Promise<TransactionHistoryPage> {
+    const query = transactionHistoryQuerySchema.parse(rawQuery);
+
+    let from = query.from;
+    let to = query.to;
+    let resolvedPreset = query.datePreset;
+    if (query.datePreset === 'this_month') {
+      const range = monthRange(currentMonthInNairobi());
+      from = range.from;
+      to = addDays(range.toExclusive, -1);
+      resolvedPreset = 'custom';
+    } else if (query.datePreset === 'last_month') {
+      const range = monthRange(shiftMonth(currentMonthInNairobi(), -1));
+      from = range.from;
+      to = addDays(range.toExclusive, -1);
+      resolvedPreset = 'custom';
+    }
+    if (resolvedPreset === 'all') {
+      // 'all' means no date bound — stray from/to are ignored.
+      from = undefined;
+      to = undefined;
+    }
+
+    return this.repository.searchTransactions({
+      ...query,
+      datePreset: resolvedPreset,
+      from,
+      to,
+    });
+  }
+
+  /**
+   * Monthly expense totals grouped by category AND currency, with each
+   * category's share of its own currency's total expenses. Built on the
+   * same SQLite aggregation as budget envelopes — no N+1, integer
+   * minor units only, NULL currency preserved as its own group.
+   */
+  async getExpenseBreakdown(
+    month: string
+  ): Promise<CurrencyExpenseBreakdown[]> {
+    const parsed = monthSchema.parse(month);
+    const rows = await this.repository.getExpenseTotalsForMonth(parsed);
+
+    // Group rows by currency; per-currency total is the sum of its
+    // category totals (the aggregation already covers every expense).
+    const byCurrency = new Map<
+      string | null,
+      {
+        totalMinor: number;
+        categories: { category: string; totalMinor: number }[];
+      }
+    >();
+    for (const row of rows) {
+      let bucket = byCurrency.get(row.currency);
+      if (!bucket) {
+        bucket = { totalMinor: 0, categories: [] };
+        byCurrency.set(row.currency, bucket);
+      }
+      bucket.totalMinor += row.totalMinor;
+      bucket.categories.push({
+        category: row.category,
+        totalMinor: row.totalMinor,
+      });
+    }
+
+    const breakdowns: CurrencyExpenseBreakdown[] = [...byCurrency.entries()]
+      .map(([currency, bucket]) => ({
+        currency,
+        totalMinor: bucket.totalMinor,
+        categories: bucket.categories
+          .map((c) => ({
+            category: c.category,
+            totalMinor: c.totalMinor,
+            sharePercent:
+              bucket.totalMinor > 0
+                ? Math.round((c.totalMinor / bucket.totalMinor) * 100)
+                : 0,
+          }))
+          // Deterministic: largest spender first, category name tiebreak.
+          .sort(
+            (a, b) =>
+              b.totalMinor - a.totalMinor ||
+              a.category.localeCompare(b.category)
+          ),
+      }))
+      // Same deterministic currency order as monthly summaries:
+      // code ascending, unknown (NULL) last.
+      .sort((a, b) => {
+        if (a.currency === null) return 1;
+        if (b.currency === null) return -1;
+        return a.currency.localeCompare(b.currency);
+      });
+
+    for (const b of breakdowns) {
+      if (!Number.isSafeInteger(b.totalMinor)) {
+        throw new Error(
+          `Expense breakdown for ${parsed} exceeds the safe integer range`
+        );
+      }
+    }
+    return breakdowns;
   }
 }
 
