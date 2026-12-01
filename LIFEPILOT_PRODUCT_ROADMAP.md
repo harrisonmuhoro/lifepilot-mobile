@@ -54,7 +54,11 @@ Stabilize what exists before feature expansion.
 - Transaction history and filtering.
 - Savings targets.
 
+**Status:** In progress — 2.1 financial data foundation in review (`feature/phase-2.1-financial-foundation`); 2.2–2.8 planned.
+
 **Exit condition:** Financial figures are calculated from persisted transactions using correct integer minor-unit arithmetic; all screens show real data, not placeholders.
+
+**Spec:** [`PHASE_2_FINANCIAL_ENGINE.md`](./PHASE_2_FINANCIAL_ENGINE.md)
 
 ---
 

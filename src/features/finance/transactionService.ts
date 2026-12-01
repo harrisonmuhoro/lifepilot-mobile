@@ -1,0 +1,40 @@
+import { ZodError } from 'zod';
+import {
+  transactionCreateSchema,
+  transactionListOptionsSchema,
+  type TransactionCreateInput,
+} from '../../schemas/financeSchemas';
+import { TransactionRepository } from './transactionRepository';
+import type { Transaction, TransactionListOptions } from './types';
+
+/**
+ * Domain orchestration boundary for transactions. Validates all input,
+ * delegates persistence to TransactionRepository, and normalizes errors.
+ * No SQL, no network, no currency conversion — those belong elsewhere.
+ */
+export class TransactionService {
+  constructor(private readonly repository: TransactionRepository) {}
+
+  async create(rawInput: unknown): Promise<Transaction> {
+    const input: TransactionCreateInput =
+      transactionCreateSchema.parse(rawInput);
+    return this.repository.create(input);
+  }
+
+  async getById(id: string): Promise<Transaction | null> {
+    return this.repository.getById(id);
+  }
+
+  async list(rawOptions: TransactionListOptions = {}): Promise<Transaction[]> {
+    const options = transactionListOptionsSchema.parse(rawOptions);
+    return this.repository.list(options);
+  }
+}
+
+/** Converts a ZodError into a single readable message for UI display. */
+export const formatTransactionError = (error: unknown): string => {
+  if (error instanceof ZodError) {
+    return error.issues.map((issue) => issue.message).join('; ');
+  }
+  return error instanceof Error ? error.message : 'Invalid transaction input';
+};
