@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`); Phase 1.3.1 reliability hardening merged via PR #5 (`8d036fe`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding. Phase 1.3.2 reliability fixes (Nairobi date-rollover refresh trigger, mutation/refresh failure separation, mutation error logging) in review on `fix/phase-1.3.2-planner-reliability`.
+**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`); Phase 1.3.1 reliability hardening merged via PR #5 (`8d036fe`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding. Phase 1.3.2 reliability fixes merged via PR #6 (`7c4806a`).
 **CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
@@ -42,7 +42,7 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 - `todayInNairobi()` no longer indefinitely memoized in Planner/task-form.
 - `resolveDueDate` rejects blank/invalid custom dates instead of silently meaning "No date".
 
-**Delivered in Phase 1.3.2** (this branch):
+**Delivered in Phase 1.3.2** (merged via PR #6, merge commit `7c4806a`):
 
 - `useNairobiToday` hook: reactive Nairobi date via interval + `AppState` foreground check; Planner refetches when the calendar day rolls over.
 - `plannerStore` separates a persisted mutation from a subsequent list-refresh failure (no false "action failed", no duplicate-create risk on retry) and logs mutation failures with operation context.
