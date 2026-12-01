@@ -320,3 +320,35 @@ export interface SavingsContributionOutboxPayload {
   entity: 'savings_contribution';
   contribution: SavingsContribution;
 }
+
+/**
+ * One page of transaction-history results (Phase 2.7). `nextCursor`
+ * is an opaque keyset token for the following page — null means the
+ * end of results has been reached.
+ */
+export interface TransactionHistoryPage {
+  items: Transaction[];
+  nextCursor: string | null;
+}
+
+/**
+ * One expense category's share of a currency's monthly spending.
+ * `sharePercent` is a presentation value derived from persisted
+ * totals — never stored.
+ */
+export interface ExpenseCategoryShare {
+  category: string;
+  totalMinor: number;
+  /** Integer-derived percent of that currency's total expenses. */
+  sharePercent: number;
+}
+
+/**
+ * Expense-category breakdown for one currency in one month. Currencies
+ * are never combined; `currency: null` is the explicit unknown group.
+ */
+export interface CurrencyExpenseBreakdown {
+  currency: string | null;
+  totalMinor: number;
+  categories: ExpenseCategoryShare[];
+}

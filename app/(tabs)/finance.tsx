@@ -11,14 +11,12 @@ import { LoadingState } from '../../src/components/common/LoadingState';
 import { ErrorState } from '../../src/components/common/ErrorState';
 import { TransactionRow } from '../../src/components/finance/TransactionRow';
 import { MonthlySummaryCard } from '../../src/components/finance/MonthlySummaryCard';
+import { ExpenseBreakdownCard } from '../../src/components/finance/ExpenseBreakdownCard';
 import { BudgetEnvelopeCard } from '../../src/components/finance/BudgetEnvelopeCard';
 import { SavingsTargetCard } from '../../src/components/finance/SavingsTargetCard';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useFinanceStore } from '../../src/stores/financeStore';
-import type {
-  TransactionFilter,
-  SavingsFilter,
-} from '../../src/stores/financeStore';
+import type { SavingsFilter } from '../../src/stores/financeStore';
 import { shiftMonth } from '../../src/utils/dates';
 import type {
   BudgetEnvelope,
@@ -26,29 +24,10 @@ import type {
   Transaction,
 } from '../../src/features/finance/types';
 
-const FILTERS: { key: TransactionFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'income', label: 'Income' },
-  { key: 'expense', label: 'Expenses' },
-];
-
-const EMPTY_COPY: Record<
-  TransactionFilter,
-  { title: string; description: string }
-> = {
-  all: {
-    title: 'No transactions yet',
-    description:
-      'Record your first income or expense to start tracking your money.',
-  },
-  income: {
-    title: 'No income recorded',
-    description: 'Money you receive will appear here.',
-  },
-  expense: {
-    title: 'No expenses recorded',
-    description: 'Spending you record will appear here.',
-  },
+const EMPTY_COPY = {
+  title: 'No transactions yet',
+  description:
+    'Record your first income or expense to start tracking your money.',
 };
 
 export default function FinanceScreen() {
@@ -56,21 +35,25 @@ export default function FinanceScreen() {
   const router = useRouter();
 
   const {
-    transactions,
-    filter,
     isLoading,
     isMutating,
-    error,
-    refreshWarning,
     summaryMonth,
     summary,
     summaryLoading,
     summaryError,
     loadTransactions,
-    setFilter,
     deleteTransaction,
     loadSummary,
     setSummaryMonth,
+    expenseBreakdown,
+    breakdownLoading,
+    breakdownError,
+    loadBreakdown,
+    recentTransactions,
+    recentLoading,
+    recentError,
+    loadRecent,
+    refreshWarning,
     budgets,
     budgetsLoading,
     budgetsError,
@@ -95,10 +78,12 @@ export default function FinanceScreen() {
       void loadSummary();
       void loadBudgets();
       void loadSavings();
-    }, [loadTransactions, loadSummary, loadBudgets, loadSavings])
+      void loadRecent();
+    }, [loadTransactions, loadSummary, loadBudgets, loadSavings, loadRecent])
   );
 
   const openCreate = () => router.push('/transaction-form');
+  const openHistory = () => router.push('/transaction-history');
   const openEdit = (txn: Transaction) =>
     router.push({ pathname: '/transaction-form', params: { id: txn.id } });
 
@@ -164,27 +149,26 @@ export default function FinanceScreen() {
     { key: 'all', label: 'All' },
   ];
 
-  const renderBody = () => {
-    if (isLoading) {
-      return <LoadingState message="Loading transactions..." />;
+  const renderRecent = () => {
+    if (recentLoading) {
+      return <LoadingState message="Loading recent transactions..." />;
     }
-    if (error) {
+    if (recentError) {
       return (
         <ErrorState
-          title="Could not load transactions"
-          message={error}
-          onRetry={() => void loadTransactions()}
+          title="Could not load recent transactions"
+          message={recentError}
+          onRetry={() => void loadRecent()}
         />
       );
     }
-    if (transactions.length === 0) {
-      const copy = EMPTY_COPY[filter];
+    if (recentTransactions.length === 0) {
       return (
         <Card variant="default">
           <EmptyState
             icon={<Wallet size={32} color={colors.primary} />}
-            title={copy.title}
-            description={copy.description}
+            title={EMPTY_COPY.title}
+            description={EMPTY_COPY.description}
             actionTitle="Record Transaction"
             onAction={openCreate}
           />
@@ -193,7 +177,7 @@ export default function FinanceScreen() {
     }
     return (
       <View>
-        {transactions.map((txn) => (
+        {recentTransactions.map((txn) => (
           <TransactionRow
             key={txn.id}
             transaction={txn}
@@ -245,6 +229,17 @@ export default function FinanceScreen() {
             void setSummaryMonth(shiftMonth(summaryMonth, -1))
           }
           onNextMonth={() => void setSummaryMonth(shiftMonth(summaryMonth, 1))}
+        />
+      </View>
+
+      {/* Expense-category breakdown for the selected month */}
+      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
+        <ExpenseBreakdownCard
+          month={summaryMonth}
+          breakdown={expenseBreakdown}
+          loading={breakdownLoading}
+          error={breakdownError}
+          onRetry={() => void loadBreakdown()}
         />
       </View>
 
@@ -435,83 +430,31 @@ export default function FinanceScreen() {
         )}
       </View>
 
-      {/* Filter chips */}
-      <View
-        style={[
-          styles.filterRow,
-          { paddingHorizontal: spacing.lg, marginVertical: spacing.md },
-        ]}
-      >
-        {FILTERS.map((f) => {
-          const isActive = filter === f.key;
-          return (
-            <TouchableOpacity
-              key={f.key}
-              activeOpacity={0.7}
-              onPress={() => void setFilter(f.key)}
-              accessibilityRole="button"
-              accessibilityLabel={`Filter: ${f.label}`}
-              accessibilityState={{ selected: isActive }}
-              style={[
-                styles.filterChip,
-                {
-                  backgroundColor: isActive
-                    ? colors.primary
-                    : colors.surfaceSubtle,
-                  borderRadius: borderRadius.full,
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: spacing.xs + 2,
-                },
-              ]}
-            >
-              <Text
-                variant="bodySm"
-                weight={isActive ? 'semiBold' : 'regular'}
-                style={{
-                  color: isActive
-                    ? colors.primaryContent
-                    : colors.textSecondary,
-                }}
-              >
-                {f.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* Refresh warning: mutation persisted but list may be stale */}
-      {refreshWarning && !isLoading && !error && (
-        <Text
-          variant="caption"
-          color="warning"
-          style={{
-            paddingHorizontal: spacing.lg,
-            marginBottom: spacing.xs,
-          }}
-        >
-          {refreshWarning}
-        </Text>
-      )}
-
-      {/* Transaction count for the active filter */}
-      {!isLoading && !error && (
-        <Text
-          variant="caption"
-          color="secondary"
-          style={{
-            paddingHorizontal: spacing.lg,
-            marginBottom: spacing.xs,
-          }}
-        >
-          {transactions.length}{' '}
-          {transactions.length === 1 ? 'transaction' : 'transactions'}
-        </Text>
-      )}
-
-      {/* Transaction list */}
+      {/* Recent transactions — bounded preview; full history lives on
+          its own screen with search, filters and pagination. */}
       <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
-        {renderBody()}
+        <View style={styles.budgetHeaderRow}>
+          <Text variant="label" color="secondary">
+            Recent transactions
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={openHistory}
+            accessibilityRole="button"
+            accessibilityLabel="View all transactions"
+            style={styles.viewAllButton}
+          >
+            <Text variant="bodySm" weight="semiBold" color="primary">
+              View all
+            </Text>
+          </TouchableOpacity>
+        </View>
+        {refreshWarning && (
+          <Text variant="caption" color="warning" style={{ marginBottom: 8 }}>
+            {refreshWarning}
+          </Text>
+        )}
+        {renderRecent()}
       </View>
     </ScreenLayout>
   );
@@ -535,6 +478,10 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  viewAllButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
   filterRow: {
     flexDirection: 'row',
