@@ -14,10 +14,12 @@ import type {
  * - `currency` is preserved verbatim; NULL means explicitly UNKNOWN
  *   (historical rows) and is never coerced to KES.
  */
+export type TransactionType = 'income' | 'expense';
+
 export interface Transaction {
   id: string;
   amountMinor: number;
-  type: 'income' | 'expense';
+  type: TransactionType;
   category: TransactionCategory;
   description: string | null;
   date: string; // YYYY-MM-DD calendar date
@@ -64,7 +66,7 @@ export const transactionRowToDomain = (row: TransactionRow): Transaction => ({
  * repository never reads the system clock — date ranges are explicit.
  */
 export interface TransactionListOptions {
-  type?: 'income' | 'expense';
+  type?: TransactionType;
   category?: string;
   /** Exact ISO currency code. NULL-currency rows only appear unfiltered. */
   currency?: string;

@@ -2,7 +2,9 @@ import { ZodError } from 'zod';
 import {
   transactionCreateSchema,
   transactionListOptionsSchema,
+  transactionUpdateSchema,
   type TransactionCreateInput,
+  type TransactionUpdateInput,
 } from '../../schemas/financeSchemas';
 import { TransactionRepository } from './transactionRepository';
 import type { Transaction, TransactionListOptions } from './types';
@@ -28,6 +30,16 @@ export class TransactionService {
   async list(rawOptions: TransactionListOptions = {}): Promise<Transaction[]> {
     const options = transactionListOptionsSchema.parse(rawOptions);
     return this.repository.list(options);
+  }
+
+  async update(id: string, rawInput: unknown): Promise<Transaction> {
+    const input: TransactionUpdateInput =
+      transactionUpdateSchema.parse(rawInput);
+    return this.repository.update(id, input);
+  }
+
+  async delete(id: string): Promise<Transaction> {
+    return this.repository.delete(id);
   }
 }
 

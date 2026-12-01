@@ -1,25 +1,153 @@
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
-import { Wallet, Plus, ArrowDownLeft, ArrowUpRight } from 'lucide-react-native';
+import { useCallback } from 'react';
+import { View, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Wallet, Plus } from 'lucide-react-native';
 import { ScreenLayout } from '../../src/components/layout/ScreenLayout';
 import { Header } from '../../src/components/layout/Header';
 import { Card } from '../../src/components/common/Card';
 import { Text } from '../../src/components/common/Text';
 import { EmptyState } from '../../src/components/common/EmptyState';
-import { Section } from '../../src/components/layout/Section';
+import { LoadingState } from '../../src/components/common/LoadingState';
+import { ErrorState } from '../../src/components/common/ErrorState';
+import { TransactionRow } from '../../src/components/finance/TransactionRow';
 import { useTheme } from '../../src/hooks/useTheme';
-import { formatMinorUnits } from '../../src/schemas/financeSchemas';
+import { useFinanceStore } from '../../src/stores/financeStore';
+import type { TransactionFilter } from '../../src/stores/financeStore';
+import type { Transaction } from '../../src/features/finance/types';
+
+const FILTERS: { key: TransactionFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'income', label: 'Income' },
+  { key: 'expense', label: 'Expenses' },
+];
+
+const EMPTY_COPY: Record<
+  TransactionFilter,
+  { title: string; description: string }
+> = {
+  all: {
+    title: 'No transactions yet',
+    description:
+      'Record your first income or expense to start tracking your money.',
+  },
+  income: {
+    title: 'No income recorded',
+    description: 'Money you receive will appear here.',
+  },
+  expense: {
+    title: 'No expenses recorded',
+    description: 'Spending you record will appear here.',
+  },
+};
 
 export default function FinanceScreen() {
   const { colors, spacing, borderRadius } = useTheme();
+  const router = useRouter();
+
+  const {
+    transactions,
+    filter,
+    isLoading,
+    isMutating,
+    error,
+    refreshWarning,
+    loadTransactions,
+    setFilter,
+    deleteTransaction,
+  } = useFinanceStore();
+
+  // Reload whenever the tab regains focus (e.g. returning from the form).
+  useFocusEffect(
+    useCallback(() => {
+      void loadTransactions();
+    }, [loadTransactions])
+  );
+
+  const openCreate = () => router.push('/transaction-form');
+  const openEdit = (txn: Transaction) =>
+    router.push({ pathname: '/transaction-form', params: { id: txn.id } });
+
+  const runMutation = (promise: Promise<unknown>) => {
+    promise.catch((err) => {
+      Alert.alert(
+        'Transaction action failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    });
+  };
+
+  const handleDelete = (txn: Transaction) => {
+    Alert.alert(
+      'Delete transaction?',
+      `This ${txn.type} will be removed from your history.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => runMutation(deleteTransaction(txn.id)),
+        },
+      ]
+    );
+  };
+
+  const renderBody = () => {
+    if (isLoading) {
+      return <LoadingState message="Loading transactions..." />;
+    }
+    if (error) {
+      return (
+        <ErrorState
+          title="Could not load transactions"
+          message={error}
+          onRetry={() => void loadTransactions()}
+        />
+      );
+    }
+    if (transactions.length === 0) {
+      const copy = EMPTY_COPY[filter];
+      return (
+        <Card variant="default">
+          <EmptyState
+            icon={<Wallet size={32} color={colors.primary} />}
+            title={copy.title}
+            description={copy.description}
+            actionTitle="Record Transaction"
+            onAction={openCreate}
+          />
+        </Card>
+      );
+    }
+    return (
+      <View>
+        {transactions.map((txn) => (
+          <TransactionRow
+            key={txn.id}
+            transaction={txn}
+            onPress={openEdit}
+            onDelete={(t) => handleDelete(t)}
+            disabled={isMutating}
+          />
+        ))}
+      </View>
+    );
+  };
 
   return (
-    <ScreenLayout scrollable>
+    <ScreenLayout
+      scrollable
+      refreshing={isLoading}
+      onRefresh={() => void loadTransactions()}
+    >
       <Header
         title="Finance"
-        subtitle="Cashflow & budget management"
+        subtitle="Income & expenses"
         rightAction={
           <TouchableOpacity
             activeOpacity={0.7}
+            onPress={openCreate}
+            accessibilityRole="button"
+            accessibilityLabel="Add transaction"
             style={[
               styles.actionButton,
               {
@@ -33,81 +161,84 @@ export default function FinanceScreen() {
         }
       />
 
-      {/* Cashflow Overview Card */}
+      {/* Filter chips */}
       <View
-        style={{ paddingHorizontal: spacing.lg, marginVertical: spacing.md }}
+        style={[
+          styles.filterRow,
+          { paddingHorizontal: spacing.lg, marginVertical: spacing.md },
+        ]}
       >
-        <Card variant="elevated">
-          <Text variant="caption" color="secondary">
-            Current Total Balance
-          </Text>
-          <Text
-            variant="h1"
-            weight="bold"
-            color="primary"
-            style={{ marginVertical: spacing.xs }}
-          >
-            {formatMinorUnits(0, 'KES')}
-          </Text>
-
-          <View
-            style={[
-              styles.statsRow,
-              {
-                borderTopColor: colors.borderSubtle,
-                borderTopWidth: 1,
-                paddingTop: spacing.md,
-                marginTop: spacing.sm,
-              },
-            ]}
-          >
-            <View style={styles.statItem}>
-              <View style={styles.statLabelRow}>
-                <ArrowDownLeft size={14} color={colors.success} />
-                <Text
-                  variant="caption"
-                  color="secondary"
-                  style={{ marginLeft: 4 }}
-                >
-                  Income
-                </Text>
-              </View>
-              <Text variant="body" weight="semiBold" color="success">
-                +{formatMinorUnits(0, 'KES')}
+        {FILTERS.map((f) => {
+          const isActive = filter === f.key;
+          return (
+            <TouchableOpacity
+              key={f.key}
+              activeOpacity={0.7}
+              onPress={() => void setFilter(f.key)}
+              accessibilityRole="button"
+              accessibilityLabel={`Filter: ${f.label}`}
+              accessibilityState={{ selected: isActive }}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: isActive
+                    ? colors.primary
+                    : colors.surfaceSubtle,
+                  borderRadius: borderRadius.full,
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: spacing.xs + 2,
+                },
+              ]}
+            >
+              <Text
+                variant="bodySm"
+                weight={isActive ? 'semiBold' : 'regular'}
+                style={{
+                  color: isActive
+                    ? colors.primaryContent
+                    : colors.textSecondary,
+                }}
+              >
+                {f.label}
               </Text>
-            </View>
-
-            <View style={styles.statItem}>
-              <View style={styles.statLabelRow}>
-                <ArrowUpRight size={14} color={colors.danger} />
-                <Text
-                  variant="caption"
-                  color="secondary"
-                  style={{ marginLeft: 4 }}
-                >
-                  Expenses
-                </Text>
-              </View>
-              <Text variant="body" weight="semiBold" color="danger">
-                -{formatMinorUnits(0, 'KES')}
-              </Text>
-            </View>
-          </View>
-        </Card>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
-      {/* Recent Activity */}
-      <Section title="Recent Transactions">
-        <Card variant="default">
-          <EmptyState
-            icon={<Wallet size={32} color={colors.primary} />}
-            title="No Transactions Yet"
-            description="Keep your financial health in check by recording your expenses and income."
-            actionTitle="Record Transaction"
-            onAction={() => {}}
-          />
-        </Card>
-      </Section>
+      {/* Refresh warning: mutation persisted but list may be stale */}
+      {refreshWarning && !isLoading && !error && (
+        <Text
+          variant="caption"
+          color="warning"
+          style={{
+            paddingHorizontal: spacing.lg,
+            marginBottom: spacing.xs,
+          }}
+        >
+          {refreshWarning}
+        </Text>
+      )}
+
+      {/* Transaction count for the active filter */}
+      {!isLoading && !error && (
+        <Text
+          variant="caption"
+          color="secondary"
+          style={{
+            paddingHorizontal: spacing.lg,
+            marginBottom: spacing.xs,
+          }}
+        >
+          {transactions.length}{' '}
+          {transactions.length === 1 ? 'transaction' : 'transactions'}
+        </Text>
+      )}
+
+      {/* Transaction list */}
+      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
+        {renderBody()}
+      </View>
     </ScreenLayout>
   );
 }
@@ -118,16 +249,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  statsRow: {
+  filterRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  statItem: {
-    flex: 1,
-  },
-  statLabelRow: {
-    flexDirection: 'row',
+  filterChip: {
     alignItems: 'center',
-    marginBottom: 2,
+    justifyContent: 'center',
   },
 });

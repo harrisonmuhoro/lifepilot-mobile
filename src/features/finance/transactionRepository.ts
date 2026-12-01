@@ -4,9 +4,13 @@ import { withTransaction } from '../../database/sqlite';
 import { generateUUID } from '../../utils/uuid';
 import { isValidCalendarDate } from '../../utils/dates';
 import {
+  expenseCategoryEnum,
+  incomeCategoryEnum,
   transactionCreateSchema,
   transactionListOptionsSchema,
+  transactionUpdateSchema,
   type TransactionCreateInput,
+  type TransactionUpdateInput,
 } from '../../schemas/financeSchemas';
 import {
   transactionRowToDomain,
@@ -38,6 +42,7 @@ export class TransactionRepository {
   }
 
   private async enqueueTransactionEvent(
+    operation: 'CREATE' | 'UPDATE' | 'DELETE',
     transaction: Transaction
   ): Promise<void> {
     const payload: TransactionOutboxPayload = {
@@ -48,7 +53,7 @@ export class TransactionRepository {
     await this.outbox.enqueue({
       entityType: ENTITY_TYPE,
       entityId: transaction.id,
-      operation: 'CREATE',
+      operation,
       payload: { ...payload },
     });
   }
@@ -92,17 +97,58 @@ export class TransactionRepository {
           transaction.deletedAt,
         ]
       );
-      await this.enqueueTransactionEvent(transaction);
+      await this.enqueueTransactionEvent('CREATE', transaction);
     });
 
     return transaction;
   }
 
-  async getById(id: string): Promise<Transaction | null> {
-    const row = await this.db.getFirstAsync<TransactionRow>(
+  private async getRow(id: string): Promise<TransactionRow | null> {
+    return this.db.getFirstAsync<TransactionRow>(
       'SELECT * FROM transactions WHERE id = ? AND deleted_at IS NULL;',
       [id]
     );
+  }
+
+  /** Includes soft-deleted rows; used for update guards and idempotent delete. */
+  private async getRowIncludingDeleted(
+    id: string
+  ): Promise<TransactionRow | null> {
+    return this.db.getFirstAsync<TransactionRow>(
+      'SELECT * FROM transactions WHERE id = ?;',
+      [id]
+    );
+  }
+
+  /** Fetches a non-deleted row and enforces mutation preconditions. */
+  private async requireMutableRow(id: string): Promise<TransactionRow> {
+    const row = await this.getRowIncludingDeleted(id);
+    if (!row || row.deleted_at !== null) {
+      throw new Error(`Transaction not found: ${id}`);
+    }
+    return row;
+  }
+
+  /**
+   * The (type, category) pair must always be consistent — an income
+   * transaction can never carry an expense category and vice versa.
+   * Validated against the merged post-update state, not just the patch.
+   */
+  private assertCategoryMatchesType(
+    type: Transaction['type'],
+    category: string
+  ): void {
+    const valid =
+      type === 'income'
+        ? incomeCategoryEnum.safeParse(category).success
+        : expenseCategoryEnum.safeParse(category).success;
+    if (!valid) {
+      throw new Error(`Category '${category}' is not valid for ${type}`);
+    }
+  }
+
+  async getById(id: string): Promise<Transaction | null> {
+    const row = await this.getRow(id);
     return row ? transactionRowToDomain(row) : null;
   }
 
@@ -156,5 +202,91 @@ export class TransactionRepository {
       [...params, options.limit]
     );
     return rows.map(transactionRowToDomain);
+  }
+
+  async update(
+    id: string,
+    rawInput: TransactionUpdateInput
+  ): Promise<Transaction> {
+    const input = transactionUpdateSchema.parse(rawInput);
+
+    // Read, validate, mutate and enqueue inside ONE transaction so the
+    // outbox snapshot always reflects the state actually written.
+    return withTransaction(this.db, async () => {
+      const row = await this.requireMutableRow(id);
+      const existing = transactionRowToDomain(row);
+
+      const mergedType = input.type ?? existing.type;
+      const mergedCategory = input.category ?? existing.category;
+      this.assertCategoryMatchesType(mergedType, mergedCategory);
+
+      const timestamp = nowIso();
+      const updated: Transaction = {
+        ...existing,
+        amountMinor: input.amountMinor ?? existing.amountMinor,
+        type: mergedType,
+        category: mergedCategory,
+        description:
+          input.description !== undefined
+            ? input.description
+            : existing.description,
+        date: input.date ?? existing.date,
+        // Currency is only changed when explicitly provided — a historical
+        // NULL stays NULL unless the caller sets a real code.
+        currency:
+          input.currency !== undefined ? input.currency : existing.currency,
+        updatedAt: timestamp,
+        synced: false,
+      };
+
+      await this.db.runAsync(
+        `UPDATE transactions
+         SET amount_minor = ?, type = ?, category = ?, description = ?,
+             date = ?, currency = ?, updated_at = ?, synced = 0
+         WHERE id = ? AND deleted_at IS NULL;`,
+        [
+          updated.amountMinor,
+          updated.type,
+          updated.category,
+          updated.description,
+          updated.date,
+          updated.currency,
+          updated.updatedAt,
+          id,
+        ]
+      );
+      await this.enqueueTransactionEvent('UPDATE', updated);
+      return updated;
+    });
+  }
+
+  async delete(id: string): Promise<Transaction> {
+    return withTransaction(this.db, async () => {
+      const row = await this.getRowIncludingDeleted(id);
+      if (!row) {
+        throw new Error(`Transaction not found: ${id}`);
+      }
+      if (row.deleted_at !== null) {
+        // Idempotent: already deleted — no duplicate outbox event.
+        return transactionRowToDomain(row);
+      }
+
+      const timestamp = nowIso();
+      const deleted: Transaction = {
+        ...transactionRowToDomain(row),
+        deletedAt: timestamp,
+        updatedAt: timestamp,
+        synced: false,
+      };
+
+      await this.db.runAsync(
+        `UPDATE transactions
+         SET deleted_at = ?, updated_at = ?, synced = 0
+         WHERE id = ?;`,
+        [timestamp, timestamp, id]
+      );
+      await this.enqueueTransactionEvent('DELETE', deleted);
+      return deleted;
+    });
   }
 }

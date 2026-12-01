@@ -72,6 +72,10 @@ export default function RootLayout() {
           name="task-form"
           options={{ presentation: 'modal', headerShown: false }}
         />
+        <Stack.Screen
+          name="transaction-form"
+          options={{ presentation: 'modal', headerShown: false }}
+        />
       </Stack>
     </QueryClientProvider>
   );

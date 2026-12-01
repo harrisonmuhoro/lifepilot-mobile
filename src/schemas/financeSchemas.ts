@@ -109,6 +109,36 @@ export type TransactionCreateInput = z.infer<typeof transactionCreateSchema>;
 export type TransactionCreateRequest = z.input<typeof transactionCreateSchema>;
 
 /**
+ * Update input: partial field changes only. IDs, sync flags and
+ * timestamps are not updatable here. `category` accepts either taxonomy
+ * member because the effective type may also change — the repository
+ * validates the merged (type, category) pair before persisting, so an
+ * update can never produce an invalid combination.
+ */
+export const transactionUpdateSchema = z
+  .object({
+    amountMinor: amountMinorSchema.optional(),
+    type: transactionTypeEnum.optional(),
+    category: z.union([incomeCategoryEnum, expenseCategoryEnum]).optional(),
+    // Nullable so callers can explicitly clear a description.
+    description: z
+      .string()
+      .max(255, 'Description cannot exceed 255 characters')
+      .nullable()
+      .optional(),
+    date: isoDateSchema.optional(),
+    currency: currencyCodeSchema.optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Update must contain at least one field',
+  });
+
+export type TransactionUpdateInput = z.infer<typeof transactionUpdateSchema>;
+/** Caller-facing update payload — all fields optional. */
+export type TransactionUpdateRequest = z.input<typeof transactionUpdateSchema>;
+
+/**
  * List/filter options for transaction history. All fields optional;
  * `limit` is bounded so history queries can never be unbounded.
  */

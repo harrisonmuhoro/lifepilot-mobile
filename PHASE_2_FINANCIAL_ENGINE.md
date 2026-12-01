@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`). Remaining increments 2.2–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`). Phase 2.2 (income & expense management) implemented on `feature/phase-2.2-income-expense-management`, PR open pending review/merge. Remaining increments 2.3–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -84,6 +84,20 @@ Suggested build order note: 2.7 (dashboard) naturally lands last since it consum
 - `src/schemas/financeSchemas.ts` — `transactionTypeEnum` narrowed to income/expense; `amountMinorSchema` (positive safe-integer minor units); `INCOME_CATEGORIES`/`EXPENSE_CATEGORIES` + per-type enums; `transactionCreateSchema` (strict discriminated union — category must match type); `transactionListOptionsSchema`; `transactionSchema` tightened to calendar-valid dates and normalized uppercase currency.
 - **No migration** — existing `transactions` table already satisfies 2.1.
 - Tests: `tests/features/finance/transactionEngine.test.ts` (real SQLite: creation/outbox payload, retrieval, NULL currency, all filters, soft-delete exclusion, atomic rollback on outbox/write failure, PK duplicate rejection) + schema suite extended (category-type matching, transfer rejection, safe-integer bound, currency normalization, list-option bounds).
+
+## 8a. Phase 2.2 delivery (implemented — PR pending merge)
+
+User-facing income/expense management on top of the 2.1 engine. **No migration** — the `transactions` table already carries everything needed.
+
+- `src/schemas/financeSchemas.ts` — `transactionUpdateSchema`: strict partial update (amount/type/category/description(nullable)/date/currency), at-least-one-field refine; `id`, `synced`, timestamps are not updatable.
+- `src/features/finance/transactionRepository.ts` — `update(id, input)`: validates, reads the row inside `withTransaction`, rejects missing/soft-deleted, merges (type, category) and enforces taxonomy consistency on the **merged** state (an income transaction can never keep an expense category and vice versa), preserves `id`/`created_at`/currency-when-omitted, bumps `updated_at`, sets `synced=0`, enqueues one `UPDATE` outbox event atomically. `delete(id)`: soft delete only — sets `deleted_at`/`updated_at`/`synced=0`, enqueues one `DELETE` event, idempotent on already-deleted rows, throws on unknown ids, never issues SQL `DELETE`.
+- `src/features/finance/transactionService.ts` — `update`/`delete` passthroughs; same validation boundary.
+- `src/stores/financeStore.ts` — Zustand store mirroring `plannerStore`: `transactions`, `filter` (`all|income|expense`), `isLoading`/`isMutating`/`error`/`refreshWarning`. Mutations refresh the list after persisting; a refresh failure after a successful write resolves the mutation and sets `refreshWarning` (never reports a persisted write as failed — no duplicate-creating retries). `isMutating` guard rejects concurrent mutations. `setFinanceServiceForTesting` hook for tests.
+- `src/features/finance/transactionForm.ts` — pure helpers: `parseAmountInput` (major→minor via `toMinorUnits`, rejects empty/zero/negative/malformed/>2dp), `minorToMajorInput` (edit prefill, integer math), `resolveTransactionDate`/`dateChoiceFor` (today/yesterday/custom presets, calendar-valid), `categoriesForType`/`isCategoryValidForType`/`categoryLabel` (single source from `financeSchemas` taxonomy), `buildCreatePayload` (validates through the discriminated union so type↔category can never mismatch).
+- `app/transaction-form.tsx` — modal route registered in `app/_layout.tsx` (same pattern as `task-form`): create + edit modes (`?id=`), type toggle resets category to a valid default, currency defaults KES (edit preserves stored value incl. NULL→shown as unknown), date presets + custom picker, description ≤255 chars, submit disabled while mutating, stays open on failure.
+- `app/(tabs)/finance.tsx` — rewritten: header + working add button, All/Income/Expenses filter chips wired to the store, real `TransactionRow` list (category, type badge, signed per-currency amount, date, description, "currency unknown" marker for NULL), pull-to-refresh, loading/error/empty states with filter-specific copy, delete confirmation via `Alert.alert`, mutation failures surfaced via alert.
+- `src/components/finance/TransactionRow.tsx` — row with income/expense icon+color distinction, accessibility labels, delete affordance, `disabled` while mutating.
+- Tests: engine suite extended on real SQLite (update field preservation, merged type/category validation, idempotent delete, UPDATE/DELETE outbox payload snapshots, rollback on outbox failure both directions); `tests/stores/financeStore.test.ts` (load/filter/create/update/delete, refresh-failure separation, mutation failure, duplicate guard, load errors); `tests/features/finance/transactionForm.test.ts` (amount/date/category helpers, payload builder); `tests/components/finance/financeScreen.test.tsx` (render, filters, navigation, delete confirm, error alert, disabled state). 264/264 total.
 
 ## 9. Exit condition
 
