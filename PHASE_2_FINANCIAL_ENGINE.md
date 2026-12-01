@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) implemented on `feature/phase-2.1-financial-foundation`. Remaining increments 2.2–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`). Remaining increments 2.2–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -76,7 +76,7 @@ Suggested build order note: 2.7 (dashboard) naturally lands last since it consum
 5. **Budget period** — calendar month, `Africa/Nairobi` boundaries, first→last day (leap-year safe).
 6. **Multi-currency display** — per-currency totals only; never combine currencies without an implemented, disclosed conversion. Historical NULL currency preserved as unknown.
 
-## 8. Phase 2.1 delivery (this branch)
+## 8. Phase 2.1 delivery (merged via PR #7, merge commit `8187d65`)
 
 - `src/features/finance/types.ts` — `Transaction` domain model (camelCase), `TransactionRow`, `transactionRowToDomain` (NULL currency preserved), `TransactionListOptions`, versioned `TransactionOutboxPayload`.
 - `src/features/finance/transactionRepository.ts` — `create` (UUID, timestamps, `synced=0`, atomic INSERT + outbox CREATE inside `withTransaction`), `getById` (soft-delete aware), `list` (type/category/currency/date-range filters, `ORDER BY date DESC, created_at DESC`, bounded `LIMIT` default 200 / max 500). Update/delete/reversal deliberately not implemented — deferred per §7.2/§7.4.
