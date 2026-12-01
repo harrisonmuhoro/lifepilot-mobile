@@ -295,3 +295,136 @@ export const formatMinorUnits = (
   const sign = minorUnits < 0 ? '-' : '';
   return `${sign}${currency} ${formattedWhole}.${cents}`;
 };
+
+/**
+ * Savings targets and contributions (Phase 2.6). Progress is derived
+ * ONLY from explicitly recorded contributions — never inferred from
+ * income, expenses, net cash flow or unspent budgets.
+ */
+export const SAVINGS_TARGET_STATUSES = [
+  'active',
+  'completed',
+  'archived',
+] as const;
+export const savingsTargetStatusEnum = z.enum(SAVINGS_TARGET_STATUSES);
+export type SavingsTargetStatus = z.infer<typeof savingsTargetStatusEnum>;
+
+const savingsNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Target name is required')
+  .max(100, 'Target name must be 100 characters or fewer');
+
+// Nullable so callers can explicitly clear a description; undefined
+// means "not provided" — matching the transaction update contract.
+const savingsDescriptionSchema = z
+  .string()
+  .trim()
+  .max(500, 'Description must be 500 characters or fewer')
+  .nullable()
+  .optional();
+
+const targetDateSchema = isoDateSchema.nullish();
+
+export const savingsTargetCreateSchema = z
+  .object({
+    name: savingsNameSchema,
+    description: savingsDescriptionSchema,
+    targetAmountMinor: amountMinorSchema,
+    currency: currencyCodeSchema.default('KES'),
+    targetDate: targetDateSchema,
+  })
+  .strict();
+export type SavingsTargetCreateInput = z.infer<
+  typeof savingsTargetCreateSchema
+>;
+export type SavingsTargetCreateRequest = z.input<
+  typeof savingsTargetCreateSchema
+>;
+
+/**
+ * Target update: name/description/amount/currency/targetDate only.
+ * Status changes go through explicit lifecycle actions, never this
+ * patch. Currency changes are additionally guarded at the service
+ * layer once active contributions exist.
+ */
+export const savingsTargetUpdateSchema = z
+  .object({
+    name: savingsNameSchema.optional(),
+    description: savingsDescriptionSchema.optional(),
+    targetAmountMinor: amountMinorSchema.optional(),
+    currency: currencyCodeSchema.optional(),
+    targetDate: targetDateSchema,
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Update must contain at least one field',
+  });
+export type SavingsTargetUpdateInput = z.infer<
+  typeof savingsTargetUpdateSchema
+>;
+export type SavingsTargetUpdateRequest = z.input<
+  typeof savingsTargetUpdateSchema
+>;
+
+export const savingsContributionCreateSchema = z
+  .object({
+    targetId: z.string().min(1, 'Target is required'),
+    amountMinor: amountMinorSchema,
+    contributionDate: isoDateSchema,
+    description: savingsDescriptionSchema,
+  })
+  .strict();
+export type SavingsContributionCreateInput = z.infer<
+  typeof savingsContributionCreateSchema
+>;
+export type SavingsContributionCreateRequest = z.input<
+  typeof savingsContributionCreateSchema
+>;
+
+/**
+ * Contribution correction: amount/date/description only — a
+ * contribution can never be reassigned to another target.
+ */
+export const savingsContributionUpdateSchema = z
+  .object({
+    amountMinor: amountMinorSchema.optional(),
+    contributionDate: isoDateSchema.optional(),
+    description: savingsDescriptionSchema,
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Update must contain at least one field',
+  });
+export type SavingsContributionUpdateInput = z.infer<
+  typeof savingsContributionUpdateSchema
+>;
+export type SavingsContributionUpdateRequest = z.input<
+  typeof savingsContributionUpdateSchema
+>;
+
+/** Target list filter — archived targets never appear by default. */
+export const savingsTargetListSchema = z
+  .object({
+    status: savingsTargetStatusEnum.optional(),
+    includeArchived: z.boolean().default(false),
+    limit: z.number().int().min(1).max(500).default(200),
+  })
+  .strict();
+export type SavingsTargetListOptions = z.infer<typeof savingsTargetListSchema>;
+export type SavingsTargetListOptionsInput = z.input<
+  typeof savingsTargetListSchema
+>;
+
+/** Contribution history filter for one target. */
+export const savingsContributionListSchema = z
+  .object({
+    limit: z.number().int().min(1).max(500).default(100),
+  })
+  .strict();
+export type SavingsContributionListOptions = z.infer<
+  typeof savingsContributionListSchema
+>;
+export type SavingsContributionListOptionsInput = z.input<
+  typeof savingsContributionListSchema
+>;

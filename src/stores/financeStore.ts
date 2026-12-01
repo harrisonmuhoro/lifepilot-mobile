@@ -2,12 +2,18 @@ import { create } from 'zustand';
 import { getDatabase } from '../database/sqlite';
 import { BudgetRepository } from '../features/finance/budgetRepository';
 import { BudgetService } from '../features/finance/budgetService';
+import { SavingsContributionRepository } from '../features/finance/savingsContributionRepository';
+import { SavingsService } from '../features/finance/savingsService';
+import { SavingsTargetRepository } from '../features/finance/savingsTargetRepository';
 import { TransactionRepository } from '../features/finance/transactionRepository';
 import { TransactionService } from '../features/finance/transactionService';
 import type {
   Budget,
   BudgetEnvelope,
   MonthlyFinancialSummary,
+  SavingsContribution,
+  SavingsTarget,
+  SavingsTargetProgress,
   Transaction,
   TransactionListOptions,
   TransactionType,
@@ -15,6 +21,11 @@ import type {
 import type {
   BudgetCreateRequest,
   BudgetUpdateRequest,
+  SavingsContributionCreateRequest,
+  SavingsContributionUpdateRequest,
+  SavingsTargetCreateRequest,
+  SavingsTargetListOptions,
+  SavingsTargetUpdateRequest,
   TransactionCreateRequest,
   TransactionUpdateRequest,
 } from '../schemas/financeSchemas';
@@ -25,6 +36,7 @@ const TAG = 'FinanceStore';
 
 let serviceInstance: TransactionService | null = null;
 let budgetServiceInstance: BudgetService | null = null;
+let savingsServiceInstance: SavingsService | null = null;
 
 /** Lazily builds the service on the shared singleton DB connection. */
 const ensureService = async (): Promise<TransactionService> => {
@@ -59,7 +71,27 @@ export const setBudgetServiceForTesting = (service: BudgetService | null) => {
   budgetServiceInstance = service;
 };
 
+/** Lazily builds the savings service (target + contribution repos). */
+const ensureSavingsService = async (): Promise<SavingsService> => {
+  if (!savingsServiceInstance) {
+    const db = await getDatabase();
+    savingsServiceInstance = new SavingsService(
+      new SavingsTargetRepository(db),
+      new SavingsContributionRepository(db)
+    );
+  }
+  return savingsServiceInstance;
+};
+
+/** Test hook — injects a savings service for store tests. */
+export const setSavingsServiceForTesting = (service: SavingsService | null) => {
+  savingsServiceInstance = service;
+};
+
 export type TransactionFilter = 'all' | TransactionType;
+
+/** Lifecycle filter for the savings overview. 'all' includes archived. */
+export type SavingsFilter = 'active' | 'completed' | 'archived' | 'all';
 
 interface FinanceState {
   transactions: Transaction[];
@@ -82,6 +114,22 @@ interface FinanceState {
   /** True once budgets have been fetched at least once — gates the
    *  post-transaction-mutation budget refresh. */
   budgetsLoaded: boolean;
+  /** Savings targets with derived progress for the selected filter. */
+  savingsTargets: SavingsTargetProgress[];
+  savingsLoading: boolean;
+  savingsError: string | null;
+  isSavingsMutating: boolean;
+  savingsRefreshWarning: string | null;
+  savingsFilter: SavingsFilter;
+  /** Contribution history for the target currently open in details. */
+  contributions: SavingsContribution[];
+  contributionsTargetId: string | null;
+  contributionsLoading: boolean;
+  contributionsError: string | null;
+  /** Single-target progress for the details screen (any status). */
+  targetDetail: SavingsTargetProgress | null;
+  targetDetailLoading: boolean;
+  targetDetailError: string | null;
   loadTransactions: () => Promise<void>;
   setFilter: (filter: TransactionFilter) => Promise<void>;
   createTransaction: (input: TransactionCreateRequest) => Promise<Transaction>;
@@ -101,6 +149,32 @@ interface FinanceState {
   createBudget: (input: BudgetCreateRequest) => Promise<Budget>;
   updateBudget: (id: string, input: BudgetUpdateRequest) => Promise<Budget>;
   deleteBudget: (id: string) => Promise<Budget>;
+  /** Loads savings overview for a filter (defaults to savingsFilter). */
+  loadSavings: (filter?: SavingsFilter) => Promise<void>;
+  setSavingsFilter: (filter: SavingsFilter) => Promise<void>;
+  createSavingsTarget: (
+    input: SavingsTargetCreateRequest
+  ) => Promise<SavingsTarget>;
+  updateSavingsTarget: (
+    id: string,
+    input: SavingsTargetUpdateRequest
+  ) => Promise<SavingsTarget>;
+  completeSavingsTarget: (id: string) => Promise<SavingsTarget>;
+  reactivateSavingsTarget: (id: string) => Promise<SavingsTarget>;
+  archiveSavingsTarget: (id: string) => Promise<SavingsTarget>;
+  deleteSavingsTarget: (id: string) => Promise<SavingsTarget>;
+  /** Loads contribution history for one target (newest first). */
+  loadContributions: (targetId: string) => Promise<void>;
+  /** Loads one target's progress regardless of the list filter. */
+  loadTargetDetail: (targetId: string) => Promise<void>;
+  addContribution: (
+    input: SavingsContributionCreateRequest
+  ) => Promise<SavingsContribution>;
+  updateContribution: (
+    id: string,
+    input: SavingsContributionUpdateRequest
+  ) => Promise<SavingsContribution>;
+  deleteContribution: (id: string) => Promise<SavingsContribution>;
   clearError: () => void;
 }
 
@@ -260,6 +334,143 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     }
   };
 
+  // Monotonic sequence for savings overview loads — only the newest
+  // request may write state.
+  let savingsSeq = 0;
+
+  const savingsOptionsFor = (
+    filter: SavingsFilter
+  ): SavingsTargetListOptions =>
+    filter === 'all'
+      ? { includeArchived: true, limit: 200 }
+      : { status: filter, includeArchived: false, limit: 200 };
+
+  const loadSavingsFor = async (filter: SavingsFilter) => {
+    const seq = ++savingsSeq;
+    set({ savingsLoading: true, savingsError: null });
+    try {
+      const service = await ensureSavingsService();
+      const savingsTargets = await service.getSavingsOverview(
+        savingsOptionsFor(filter)
+      );
+      if (seq !== savingsSeq) return;
+      set({
+        savingsTargets,
+        savingsFilter: filter,
+        savingsLoading: false,
+        savingsError: null,
+        savingsRefreshWarning: null,
+      });
+    } catch (err) {
+      if (seq !== savingsSeq) return;
+      const message =
+        err instanceof Error ? err.message : 'Failed to load savings';
+      logger.error(TAG, 'Failed to load savings', err);
+      // Keep previously loaded targets — a failed refresh must not
+      // blank out data the user can still see and act on.
+      set({ savingsError: message, savingsLoading: false });
+    }
+  };
+
+  const loadContributionsFor = async (targetId: string) => {
+    try {
+      const service = await ensureSavingsService();
+      const contributions = await service.listContributions(targetId);
+      // Only write if this target is still the selected one.
+      if (get().contributionsTargetId === targetId) {
+        set({
+          contributions,
+          contributionsLoading: false,
+          contributionsError: null,
+        });
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to load contributions';
+      logger.error(TAG, 'Failed to load contributions', err);
+      if (get().contributionsTargetId === targetId) {
+        set({ contributionsError: message, contributionsLoading: false });
+      }
+    }
+  };
+
+  const refreshSavingsAfterMutation = async (targetId?: string) => {
+    // Reload the overview for the current filter.
+    const overviewSeq = ++savingsSeq;
+    try {
+      const service = await ensureSavingsService();
+      const savingsTargets = await service.getSavingsOverview(
+        savingsOptionsFor(get().savingsFilter)
+      );
+      if (overviewSeq === savingsSeq) {
+        set({ savingsTargets, savingsLoading: false });
+      }
+    } catch (err) {
+      logger.error(TAG, 'Savings persisted but overview refresh failed', err);
+      if (overviewSeq === savingsSeq) {
+        set({
+          savingsRefreshWarning:
+            'Saved, but the savings list could not be refreshed.',
+          savingsLoading: false,
+        });
+      }
+    }
+    // If contribution history is open for the affected target, refresh it.
+    if (targetId && get().contributionsTargetId === targetId) {
+      await loadContributionsFor(targetId);
+    }
+    // If the details screen is showing the affected target, refresh it.
+    const detail = get().targetDetail;
+    if (detail && (!targetId || detail.target.id === targetId)) {
+      try {
+        const service = await ensureSavingsService();
+        const progress = await service.getTargetProgress(detail.target.id);
+        set({ targetDetail: progress });
+      } catch (err) {
+        logger.error(TAG, 'Failed to refresh savings target detail', err);
+      }
+    }
+  };
+
+  const mutateSavings = async <T>(
+    operation: string,
+    action: (service: SavingsService) => Promise<T>,
+    affectedTargetId?: string | (() => string | undefined)
+  ) => {
+    if (get().isSavingsMutating) {
+      throw new Error('A savings change is already in progress.');
+    }
+    set({ isSavingsMutating: true });
+    try {
+      const service = await ensureSavingsService();
+      let result: T;
+      try {
+        result = await action(service);
+      } catch (err) {
+        logger.error(TAG, `Savings ${operation} failed`, err);
+        throw err;
+      }
+      // Refresh is best-effort: a persisted write must never look
+      // failed because the follow-up read failed.
+      try {
+        const targetId =
+          typeof affectedTargetId === 'function'
+            ? affectedTargetId()
+            : affectedTargetId;
+        await refreshSavingsAfterMutation(targetId);
+      } catch (err) {
+        logger.error(
+          TAG,
+          `Savings ${operation} persisted but refresh failed`,
+          err
+        );
+      }
+      return result;
+    } finally {
+      set({ isSavingsMutating: false });
+    }
+  };
+
   return {
     transactions: [],
     filter: 'all',
@@ -277,6 +488,19 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     isBudgetMutating: false,
     budgetRefreshWarning: null,
     budgetsLoaded: false,
+    savingsTargets: [],
+    savingsLoading: false,
+    savingsError: null,
+    isSavingsMutating: false,
+    savingsRefreshWarning: null,
+    savingsFilter: 'active',
+    contributions: [],
+    contributionsTargetId: null,
+    contributionsLoading: false,
+    contributionsError: null,
+    targetDetail: null,
+    targetDetailLoading: false,
+    targetDetailError: null,
 
     loadTransactions: async () => {
       set({ isLoading: true, error: null });
@@ -333,6 +557,112 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     deleteBudget: (id) =>
       mutateBudget(`delete:${id}`, (service) => service.deleteBudget(id)),
 
+    loadSavings: (filter) => loadSavingsFor(filter ?? get().savingsFilter),
+
+    setSavingsFilter: async (filter) => {
+      await loadSavingsFor(filter);
+    },
+
+    createSavingsTarget: (input) =>
+      mutateSavings('target:create', (service) => service.createTarget(input)),
+
+    updateSavingsTarget: (id, input) =>
+      mutateSavings(
+        `target:update:${id}`,
+        (service) => service.updateTarget(id, input),
+        id
+      ),
+
+    completeSavingsTarget: (id) =>
+      mutateSavings(
+        `target:complete:${id}`,
+        (service) => service.completeTarget(id),
+        id
+      ),
+
+    reactivateSavingsTarget: (id) =>
+      mutateSavings(
+        `target:reactivate:${id}`,
+        (service) => service.reactivateTarget(id),
+        id
+      ),
+
+    archiveSavingsTarget: (id) =>
+      mutateSavings(
+        `target:archive:${id}`,
+        (service) => service.archiveTarget(id),
+        id
+      ),
+
+    deleteSavingsTarget: async (id) => {
+      const result = await mutateSavings(
+        `target:delete:${id}`,
+        (service) => service.deleteTarget(id),
+        id
+      );
+      // A deleted target can no longer be loaded — clear stale detail.
+      if (get().targetDetail?.target.id === id) {
+        set({ targetDetail: null });
+      }
+      return result;
+    },
+
+    loadContributions: async (targetId) => {
+      set({
+        contributionsTargetId: targetId,
+        contributionsLoading: true,
+        contributionsError: null,
+      });
+      await loadContributionsFor(targetId);
+    },
+
+    loadTargetDetail: async (targetId) => {
+      set({ targetDetailLoading: true, targetDetailError: null });
+      try {
+        const service = await ensureSavingsService();
+        const progress = await service.getTargetProgress(targetId);
+        set({ targetDetail: progress, targetDetailLoading: false });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to load target';
+        logger.error(TAG, 'Failed to load savings target', err);
+        set({ targetDetailError: message, targetDetailLoading: false });
+      }
+    },
+
+    addContribution: (input) =>
+      mutateSavings(
+        'contribution:create',
+        (service) => service.addContribution(input),
+        input.targetId
+      ),
+
+    updateContribution: (id, input) => {
+      let targetId: string | undefined;
+      return mutateSavings(
+        `contribution:update:${id}`,
+        async (service) => {
+          const updated = await service.updateContribution(id, input);
+          targetId = updated.targetId;
+          return updated;
+        },
+        () => targetId
+      );
+    },
+
+    deleteContribution: (id) => {
+      let targetId: string | undefined;
+      return mutateSavings(
+        `contribution:delete:${id}`,
+        async (service) => {
+          const deleted = await service.deleteContribution(id);
+          targetId = deleted.targetId;
+          return deleted;
+        },
+        () => targetId
+      );
+    },
+
     clearError: () =>
       set({
         error: null,
@@ -340,6 +670,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         summaryError: null,
         budgetsError: null,
         budgetRefreshWarning: null,
+        savingsError: null,
+        savingsRefreshWarning: null,
+        contributionsError: null,
       }),
   };
 });

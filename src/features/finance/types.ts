@@ -184,3 +184,139 @@ export interface TransactionOutboxPayload {
 }
 
 export type { TransactionCreateInput, BudgetCreateInput };
+
+/**
+ * Savings targets and contributions (Phase 2.6). A target is a named
+ * goal; progress comes ONLY from explicitly recorded contributions —
+ * never inferred from income, expenses, net cash flow or unspent
+ * budgets, and never presented as an account balance.
+ */
+export type SavingsTargetStatus = 'active' | 'completed' | 'archived';
+
+export interface SavingsTarget {
+  id: string;
+  name: string;
+  description: string | null;
+  /** Integer minor units — positive safe integer. */
+  targetAmountMinor: number;
+  /** Always a concrete ISO code — targets never have NULL currency. */
+  currency: string;
+  /** Optional real calendar date (YYYY-MM-DD); may be past or future. */
+  targetDate: string | null;
+  status: SavingsTargetStatus;
+  synced: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+/** Raw `savings_targets` table row (snake_case). Internal to repos. */
+export interface SavingsTargetRow {
+  id: string;
+  name: string;
+  description: string | null;
+  target_amount_minor: number;
+  currency: string;
+  target_date: string | null;
+  status: string;
+  synced: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export const savingsTargetRowToDomain = (
+  row: SavingsTargetRow
+): SavingsTarget => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  targetAmountMinor: row.target_amount_minor,
+  currency: row.currency,
+  targetDate: row.target_date,
+  status: row.status as SavingsTargetStatus,
+  synced: row.synced === 1,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  deletedAt: row.deleted_at,
+});
+
+/**
+ * An explicitly recorded contribution toward a savings target. The
+ * target's currency is inherited — a contribution has no currency of
+ * its own and can never disagree with its target.
+ */
+export interface SavingsContribution {
+  id: string;
+  targetId: string;
+  /** Integer minor units — positive safe integer. */
+  amountMinor: number;
+  /** Real calendar date (YYYY-MM-DD). */
+  contributionDate: string;
+  description: string | null;
+  synced: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+/** Raw `savings_contributions` table row (snake_case). */
+export interface SavingsContributionRow {
+  id: string;
+  target_id: string;
+  amount_minor: number;
+  contribution_date: string;
+  description: string | null;
+  synced: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export const savingsContributionRowToDomain = (
+  row: SavingsContributionRow
+): SavingsContribution => ({
+  id: row.id,
+  targetId: row.target_id,
+  amountMinor: row.amount_minor,
+  contributionDate: row.contribution_date,
+  description: row.description,
+  synced: row.synced === 1,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  deletedAt: row.deleted_at,
+});
+
+/**
+ * A savings target joined with totals derived from its ACTIVE
+ * contributions only. `remainingMinor` may be NEGATIVE when the user
+ * oversaves — the real figure is never clamped. Progress fields are
+ * derived at read time and never persisted.
+ */
+export interface SavingsTargetProgress {
+  target: SavingsTarget;
+  totalSavedMinor: number;
+  /** targetAmountMinor - totalSavedMinor; negative when oversaved. */
+  remainingMinor: number;
+  /** max(totalSavedMinor - targetAmountMinor, 0). */
+  oversavedMinor: number;
+  /** Integer-derived percentage for presentation (e.g. 35, 106). */
+  progressPercent: number;
+  /** Count of non-deleted contributions. */
+  contributionCount: number;
+  /** totalSavedMinor >= targetAmountMinor. */
+  isTargetReached: boolean;
+}
+
+/** Outbox payload contracts (Phase 2.6). Versioned like budgets. */
+export interface SavingsTargetOutboxPayload {
+  version: 1;
+  entity: 'savings_target';
+  target: SavingsTarget;
+}
+
+export interface SavingsContributionOutboxPayload {
+  version: 1;
+  entity: 'savings_contribution';
+  contribution: SavingsContribution;
+}
