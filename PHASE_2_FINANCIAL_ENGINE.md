@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`). Remaining increments 2.6–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`); Phase 2.6 (savings targets) merged via PR #11 (`a96e8d1`); Phase 2.7 (finance dashboard & transaction history) merged via PR #12 (`713c48e`). Remaining increment 2.8 (verification & hardening) not started; requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -146,7 +146,7 @@ Savings targets with **explicit contribution tracking**. Progress is derived ONL
 - Tests: `tests/features/finance/savingsEngine.test.ts` (39 tests on real SQLite — migration schema/FK/indexes/upgrade preservation/down, schema validation, target+contribution CRUD, lifecycle guards, soft-delete idempotency, outbox atomicity both directions via trigger-forced failures, progress math incl. exact/oversaved/isolated currencies/edit+delete freshness/no-inference-from-transactions/large safe aggregates, service lifecycle + currency-change guard), `tests/stores/savingsStore.test.ts` (16 tests — filters, stale guard, mutation refresh separation, duplicate guard, detail/history loading, error isolation), `tests/components/finance/savingsComponents.test.tsx` (9 render tests — oversaved display, status labels, callbacks, disabled state).
 - Deferred (per spec): automatic transfers, account connections/balances, opening balances, transfers between wallets, currency conversion, recurring contributions, interest, shared targets, goal/task linking (Phase 4), notifications, backend sync of outbox events (Phase 3), financial forecasting.
 
-## 8f. Phase 2.7 delivery (implementation branch `feature/phase-2.7-finance-dashboard-history`)
+## 8f. Phase 2.7 delivery (merged via PR #12, merge commit `713c48e`)
 
 Finance overview hardening + dedicated transaction history. **No new migration** — search, filters, breakdown and pagination all run on the existing `transactions` schema; existing indexes suffice (filters are selective, ordering is `date DESC, created_at DESC, id ASC` covered by the primary access path; a benchmark-driven index can be added in 2.8 hardening if profiling justifies it).
 
