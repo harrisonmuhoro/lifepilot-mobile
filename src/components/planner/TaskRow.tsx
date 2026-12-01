@@ -15,6 +15,8 @@ export interface TaskRowProps {
   onComplete?: (task: Task) => void;
   onReopen?: (task: Task) => void;
   onDelete?: (task: Task) => void;
+  /** Disables all interactions while a mutation is in flight. */
+  disabled?: boolean;
 }
 
 const PRIORITY_BADGE: Record<TaskPriority, BadgeVariant> = {
@@ -38,6 +40,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onComplete,
   onReopen,
   onDelete,
+  disabled = false,
 }) => {
   const { colors, spacing, borderRadius } = useTheme();
   const isCompleted = task.status === 'completed';
@@ -48,8 +51,10 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={() => onPress?.(task)}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={`Edit task: ${task.title}`}
+      accessibilityState={{ disabled }}
       style={[
         styles.row,
         {
@@ -64,6 +69,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       <TouchableOpacity
         activeOpacity={0.7}
         onPress={() => (isCompleted ? onReopen?.(task) : onComplete?.(task))}
+        disabled={disabled}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={
@@ -136,6 +142,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => onDelete(task)}
+          disabled={disabled}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={`Delete task: ${task.title}`}
