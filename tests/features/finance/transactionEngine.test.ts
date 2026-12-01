@@ -332,4 +332,216 @@ describe('Phase 2.1 — Financial Data Foundation', () => {
       ).toThrow();
     });
   });
+
+  describe('Update (Phase 2.2)', () => {
+    it('updates fields, preserves id and created_at, bumps updated_at, sets synced = 0', async () => {
+      const txn = await service.create(validExpense);
+      // Mark the row synced so the update's synced=0 reset is observable.
+      nativeDb
+        .prepare('UPDATE transactions SET synced = 1 WHERE id = ?')
+        .run(txn.id);
+
+      const updated = await service.update(txn.id, {
+        amountMinor: 9900,
+        category: 'transport',
+        description: 'Taxi to office',
+        date: '2026-11-18',
+      });
+
+      expect(updated.id).toBe(txn.id);
+      expect(updated.createdAt).toBe(txn.createdAt);
+      expect(updated.updatedAt >= txn.updatedAt).toBe(true);
+      expect(updated.amountMinor).toBe(9900);
+      expect(updated.category).toBe('transport');
+      expect(updated.description).toBe('Taxi to office');
+      expect(updated.date).toBe('2026-11-18');
+      expect(updated.type).toBe('expense');
+      expect(updated.currency).toBe('KES');
+      expect(updated.synced).toBe(false);
+
+      const raw = nativeDb
+        .prepare(
+          'SELECT synced, created_at, updated_at FROM transactions WHERE id = ?'
+        )
+        .get(txn.id) as {
+        synced: number;
+        created_at: string;
+        updated_at: string;
+      };
+      expect(raw.synced).toBe(0);
+      expect(raw.created_at).toBe(txn.createdAt);
+      expect(raw.updated_at).toBe(updated.updatedAt);
+    });
+
+    it('supports changing type together with a matching category', async () => {
+      const txn = await service.create(validExpense);
+      const updated = await service.update(txn.id, {
+        type: 'income',
+        category: 'freelance',
+      });
+      expect(updated.type).toBe('income');
+      expect(updated.category).toBe('freelance');
+    });
+
+    it('rejects a merged type/category mismatch', async () => {
+      const txn = await service.create(validExpense); // expense + food
+      // Changing only the type leaves 'food' — invalid for income.
+      await expect(service.update(txn.id, { type: 'income' })).rejects.toThrow(
+        /not valid for income/
+      );
+      // Category-only change to an income category on an expense fails too.
+      await expect(
+        service.update(txn.id, { category: 'salary' })
+      ).rejects.toThrow(/not valid for expense/);
+      // The row is untouched.
+      const fetched = await service.getById(txn.id);
+      expect(fetched?.type).toBe('expense');
+      expect(fetched?.category).toBe('food');
+    });
+
+    it('rejects missing, soft-deleted, empty and immutable updates', async () => {
+      await expect(
+        service.update('missing', { date: '2026-01-01' })
+      ).rejects.toThrow(/not found/i);
+      await expect(service.update('x', {})).rejects.toThrow();
+
+      const txn = await service.create(validExpense);
+      await service.delete(txn.id);
+      await expect(
+        service.update(txn.id, { amountMinor: 100 })
+      ).rejects.toThrow(/not found/i);
+
+      // Strict schema: id/synced/created_at are not updatable fields.
+      await expect(
+        service.update(txn.id, { id: 'hax' } as never)
+      ).rejects.toThrow();
+      const live = await service.create(validExpense);
+      await expect(
+        service.update(live.id, { synced: true } as never)
+      ).rejects.toThrow();
+    });
+
+    it('preserves currency when omitted and can set it explicitly', async () => {
+      const txn = await service.create(validExpense);
+      const noCurrencyChange = await service.update(txn.id, {
+        amountMinor: 100,
+      });
+      expect(noCurrencyChange.currency).toBe('KES');
+
+      const withCurrency = await service.update(txn.id, {
+        currency: 'usd',
+      });
+      expect(withCurrency.currency).toBe('USD'); // normalized uppercase
+    });
+
+    it('enqueues exactly one UPDATE outbox event with the post-update snapshot', async () => {
+      const txn = await service.create(validExpense);
+      const before = outboxRows().length;
+
+      const updated = await service.update(txn.id, { amountMinor: 4200 });
+
+      const rows = outboxRows();
+      expect(rows).toHaveLength(before + 1);
+      const event = rows[rows.length - 1]!;
+      expect(event).toMatchObject({
+        entity_type: 'transaction',
+        entity_id: txn.id,
+        operation: 'UPDATE',
+        status: 'pending',
+      });
+      const payload = outboxPayload(event);
+      expect(payload.version).toBe(1);
+      expect(payload.transaction).toEqual(updated);
+      expect(payload.transaction.amountMinor).toBe(4200);
+    });
+  });
+
+  describe('Soft delete (Phase 2.2)', () => {
+    it('sets deleted_at/updated_at, synced = 0, keeps the row, enqueues DELETE', async () => {
+      const txn = await service.create(validExpense);
+      nativeDb
+        .prepare('UPDATE transactions SET synced = 1 WHERE id = ?')
+        .run(txn.id);
+
+      const deleted = await service.delete(txn.id);
+
+      expect(deleted.deletedAt).not.toBeNull();
+      expect(deleted.updatedAt >= txn.updatedAt).toBe(true);
+      expect(deleted.synced).toBe(false);
+
+      // Row physically retained.
+      const raw = nativeDb
+        .prepare('SELECT deleted_at, synced FROM transactions WHERE id = ?')
+        .get(txn.id) as { deleted_at: string | null; synced: number };
+      expect(raw.deleted_at).not.toBeNull();
+      expect(raw.synced).toBe(0);
+
+      // Excluded from ordinary retrieval.
+      expect(await service.getById(txn.id)).toBeNull();
+      expect(await service.list()).toHaveLength(0);
+
+      const events = outboxRows().filter((r) => r.operation === 'DELETE');
+      expect(events).toHaveLength(1);
+      expect(outboxPayload(events[0]!).transaction.id).toBe(txn.id);
+      expect(outboxPayload(events[0]!).transaction.deletedAt).not.toBeNull();
+    });
+
+    it('is idempotent — a second delete returns the row without a new event', async () => {
+      const txn = await service.create(validExpense);
+      await service.delete(txn.id);
+      const countAfterFirst = outboxRows().length;
+
+      const again = await service.delete(txn.id);
+      expect(again.deletedAt).not.toBeNull();
+      expect(outboxRows()).toHaveLength(countAfterFirst);
+    });
+
+    it('rejects unknown ids', async () => {
+      await expect(service.delete('missing')).rejects.toThrow(/not found/i);
+    });
+  });
+
+  describe('Update/delete atomicity (Phase 2.2)', () => {
+    it('rolls back the update when outbox enqueue fails', async () => {
+      const txn = await service.create(validExpense);
+      const outboxBefore = outboxRows().length;
+
+      nativeDb.exec(`
+        CREATE TRIGGER fail_txn_update_outbox
+        BEFORE INSERT ON sync_outbox
+        WHEN NEW.entity_type = 'transaction' AND NEW.operation = 'UPDATE'
+        BEGIN SELECT RAISE(ABORT, 'forced outbox failure'); END;
+      `);
+
+      await expect(
+        service.update(txn.id, { amountMinor: 1 })
+      ).rejects.toThrow();
+
+      // Entity write rolled back — amount unchanged.
+      const fetched = await service.getById(txn.id);
+      expect(fetched?.amountMinor).toBe(validExpense.amountMinor);
+      // No UPDATE outbox event was created.
+      expect(outboxRows()).toHaveLength(outboxBefore);
+    });
+
+    it('rolls back the soft delete when outbox enqueue fails', async () => {
+      const txn = await service.create(validExpense);
+      const outboxBefore = outboxRows().length;
+
+      nativeDb.exec(`
+        CREATE TRIGGER fail_txn_delete_outbox
+        BEFORE INSERT ON sync_outbox
+        WHEN NEW.entity_type = 'transaction' AND NEW.operation = 'DELETE'
+        BEGIN SELECT RAISE(ABORT, 'forced outbox failure'); END;
+      `);
+
+      await expect(service.delete(txn.id)).rejects.toThrow();
+
+      // deleted_at rolled back — transaction still active.
+      const fetched = await service.getById(txn.id);
+      expect(fetched).not.toBeNull();
+      expect(fetched?.deletedAt).toBeNull();
+      expect(outboxRows()).toHaveLength(outboxBefore);
+    });
+  });
 });
