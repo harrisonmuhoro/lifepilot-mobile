@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { View, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { CalendarCheck, Plus } from 'lucide-react-native';
@@ -12,7 +12,7 @@ import { ErrorState } from '../../src/components/common/ErrorState';
 import { TaskRow } from '../../src/components/planner/TaskRow';
 import { useTheme } from '../../src/hooks/useTheme';
 import { usePlannerStore } from '../../src/stores/plannerStore';
-import { todayInNairobi } from '../../src/utils/dates';
+import { useNairobiToday } from '../../src/hooks/useNairobiToday';
 import type { TaskListView } from '../../src/features/planner/types';
 
 type FilterType = TaskListView;
@@ -61,9 +61,10 @@ export default function PlannerScreen() {
     deleteTask,
   } = usePlannerStore();
 
-  // Computed per render so labels stay correct if the app stays open
-  // across midnight in Nairobi (no indefinite memoization).
-  const today = todayInNairobi();
+  // Reactive Nairobi date — refreshes on an interval and when the app
+  // returns to the foreground, so labels stay correct across midnight
+  // even if no other render occurs.
+  const today = useNairobiToday();
 
   // Reload whenever the tab regains focus (e.g. returning from task-form).
   useFocusEffect(
@@ -71,6 +72,15 @@ export default function PlannerScreen() {
       void loadTasks();
     }, [loadTasks])
   );
+
+  // When the Nairobi date rolls over while the screen stays mounted,
+  // refetch so Today/Upcoming membership matches the new calendar day.
+  const lastLoadedToday = useRef(today);
+  useEffect(() => {
+    if (lastLoadedToday.current === today) return;
+    lastLoadedToday.current = today;
+    void loadTasks();
+  }, [today, loadTasks]);
 
   const openCreate = () => router.push('/task-form');
   const openEdit = (id: string) =>

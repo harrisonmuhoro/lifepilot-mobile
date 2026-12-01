@@ -59,12 +59,36 @@ export const usePlannerStore = create<PlannerState>((set, get) => {
     set({ tasks, error: null });
   };
 
-  const mutate = async <T>(action: (service: TaskService) => Promise<T>) => {
+  const mutate = async <T>(
+    operation: string,
+    action: (service: TaskService) => Promise<T>
+  ) => {
     set({ isMutating: true });
     try {
       const service = await ensureService();
-      const result = await action(service);
-      await refresh();
+      let result: T;
+      try {
+        result = await action(service);
+      } catch (err) {
+        // Log operation context only — never task titles/descriptions.
+        logger.error(TAG, `Task ${operation} failed`, err);
+        throw err;
+      }
+      try {
+        await refresh();
+      } catch (err) {
+        // The mutation already persisted. A refresh failure must not
+        // surface as a failed mutation — retrying could duplicate it
+        // (e.g. create). Surface the stale list instead.
+        logger.error(
+          TAG,
+          `Task ${operation} persisted but list refresh failed`,
+          err
+        );
+        set({
+          error: 'Saved, but the task list could not be refreshed.',
+        });
+      }
       return result;
     } finally {
       set({ isMutating: false });
@@ -97,14 +121,16 @@ export const usePlannerStore = create<PlannerState>((set, get) => {
       await get().loadTasks();
     },
 
-    createTask: (input) => mutate((service) => service.create(input)),
+    createTask: (input) => mutate('create', (service) => service.create(input)),
 
-    updateTask: (id, input) => mutate((service) => service.update(id, input)),
+    updateTask: (id, input) =>
+      mutate(`update:${id}`, (service) => service.update(id, input)),
 
-    completeTask: (id) => mutate((service) => service.complete(id)),
+    completeTask: (id) =>
+      mutate(`complete:${id}`, (service) => service.complete(id)),
 
-    reopenTask: (id) => mutate((service) => service.reopen(id)),
+    reopenTask: (id) => mutate(`reopen:${id}`, (service) => service.reopen(id)),
 
-    deleteTask: (id) => mutate((service) => service.delete(id)),
+    deleteTask: (id) => mutate(`delete:${id}`, (service) => service.delete(id)),
   };
 });

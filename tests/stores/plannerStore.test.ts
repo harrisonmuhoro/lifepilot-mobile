@@ -5,6 +5,7 @@ import {
 import { TaskService } from '../../src/features/planner/taskService';
 import type { Task } from '../../src/features/planner/types';
 import { isValidCalendarDate } from '../../src/utils/dates';
+import { logger } from '../../src/utils/logger';
 
 const sampleTask: Task = {
   id: 't1',
@@ -85,6 +86,49 @@ describe('plannerStore', () => {
     expect(service.create).toHaveBeenCalledWith({ title: 'New' });
     expect(service.list).toHaveBeenCalled();
     expect(usePlannerStore.getState().isMutating).toBe(false);
+  });
+
+  it('resolves the mutation even when the post-mutation refresh fails', async () => {
+    const service = {
+      list: jest.fn().mockRejectedValue(new Error('refresh broke')),
+      create: jest.fn().mockResolvedValue(sampleTask),
+    } as unknown as TaskService;
+    setPlannerServiceForTesting(service);
+
+    const result = await usePlannerStore
+      .getState()
+      .createTask({ title: 'New' });
+
+    // The write persisted — the caller must see success, not a false
+    // failure that could tempt a duplicate-creating retry.
+    expect(result).toEqual(sampleTask);
+    expect(usePlannerStore.getState().error).toBe(
+      'Saved, but the task list could not be refreshed.'
+    );
+    expect(usePlannerStore.getState().isMutating).toBe(false);
+  });
+
+  it('rejects and logs when the mutation itself fails', async () => {
+    const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    const service = {
+      list: jest.fn().mockResolvedValue([sampleTask]),
+      complete: jest.fn().mockRejectedValue(new Error('write failed')),
+    } as unknown as TaskService;
+    setPlannerServiceForTesting(service);
+
+    await expect(usePlannerStore.getState().completeTask('t1')).rejects.toThrow(
+      'write failed'
+    );
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'PlannerStore',
+      expect.stringContaining('complete'),
+      expect.any(Error)
+    );
+    // A failed mutation must not trigger a list refresh.
+    expect(service.list).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().isMutating).toBe(false);
+    errorSpy.mockRestore();
   });
 
   it('records load errors without throwing', async () => {

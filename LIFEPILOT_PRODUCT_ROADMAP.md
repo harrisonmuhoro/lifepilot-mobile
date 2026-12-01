@@ -34,9 +34,9 @@ Stabilize what exists before feature expansion.
 - Local SQLite repository and validation.
 - Fully offline operation.
 
-**Status:** In progress — 1.1 task engine merged (PR #1); 1.2 covered by 1.1 tests; 1.3 Planner interface merged (PR #4); remaining: 1.3.1 reliability hardening (in review), 1.4 recurrence/reminders (gated on behavior definitions) and exit verification.
+**Status:** In progress — 1.1 task engine merged (PR #1); 1.2 covered by 1.1 tests; 1.3 Planner interface merged (PR #4); 1.3.1 reliability hardening merged (PR #5); 1.3.2 reliability fixes (date-rollover refresh trigger, mutation/refresh separation, mutation logging) in review; remaining: 1.4 recurrence/reminders (gated on behavior definitions) and exit verification.
 
-**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows (covered by 1.1 service-layer tests — no separate build) → 1.3 Planner interface → 1.4 recurrence/reminders (after behavior definitions and explicit scope approval) → exit verification. Habits and goals are outside Phase 1.
+**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows (covered by 1.1 service-layer tests — no separate build) → 1.3 Planner interface → 1.3.1/1.3.2 reliability hardening → 1.4 recurrence/reminders (after behavior definitions and explicit scope approval) → exit verification. Habits and goals are outside Phase 1.
 
 **Exit condition:** A user can manage daily responsibilities without internet access.
 
