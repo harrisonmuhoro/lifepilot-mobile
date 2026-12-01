@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) implemented on `feature/phase-2.5-budget-envelopes`, pending review/merge. Remaining increments 2.6–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`). Remaining increments 2.6–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -116,7 +116,7 @@ Monthly income/expense/net-cash-flow calculations from persisted transactions. *
 - `src/components/finance/MonthlySummaryCard.tsx` + `app/(tabs)/finance.tsx` — compact summary card on the Finance tab: prev/next month navigation, per-currency income/expenses/**net cash flow** rows, explicit "unknown currency" marker for NULL, loading/error/empty states. Labeled "Net cash flow" — **never "balance"**: no opening-balance or account model exists, so available-balance claims remain out of scope (requires a separate product decision).
 - Tests: `tests/features/finance/monthlySummary.test.ts` (real SQLite: month boundaries incl. leap/year transitions, multi-currency + NULL grouping, deterministic ordering, soft-delete exclusion, edit freshness, backdated attribution, >500-row independence, safe-integer and int64-overflow rejection, service validation), `tests/utils/dates.test.ts` (month helpers), store suite (summary load/switch/stale-guard/error isolation), screen suite (summary card render, month nav, states).
 
-## 8d. Phase 2.5 delivery (implemented — pending merge)
+## 8d. Phase 2.5 delivery (merged via PR #10, merge commit `f8d0e94`)
 
 Monthly budget envelopes: per-(month, expense category, currency) spending plans derived from persisted expense transactions. **Migration 005** adds the `budgets` table.
 

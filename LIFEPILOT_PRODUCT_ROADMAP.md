@@ -54,7 +54,7 @@ Stabilize what exists before feature expansion.
 - Transaction history and filtering.
 - Savings targets.
 
-**Status:** In progress — 2.1 financial data foundation merged (PR #7); 2.2 income & expense management merged (PR #8); 2.3 categories covered by 2.1; 2.4 monthly calculations merged (PR #9); 2.5–2.8 planned.
+**Status:** In progress — 2.1 financial data foundation merged (PR #7); 2.2 income & expense management merged (PR #8); 2.3 categories covered by 2.1; 2.4 monthly calculations merged (PR #9); 2.5 budget envelopes merged (PR #10); 2.6–2.8 planned.
 
 **Exit condition:** Financial figures are calculated from persisted transactions using correct integer minor-unit arithmetic; all screens show real data, not placeholders.
 
