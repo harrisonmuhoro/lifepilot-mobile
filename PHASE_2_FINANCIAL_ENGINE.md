@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** Planned — not started. Proposed increments below are not yet approved implementation specs; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) implemented on `feature/phase-2.1-financial-foundation`. Remaining increments 2.2–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -67,15 +67,24 @@ Suggested build order note: 2.7 (dashboard) naturally lands last since it consum
 - Backend sync of transactions → Phase 3.
 - Investment/loan/debt tracking → out of roadmap scope.
 
-## 7. Open decisions (resolve at each increment's spec)
+## 7. Open decisions — RESOLVED for Phase 2 (approved by product owner)
 
-1. **Edit semantics for transactions** — allow in-place edit (audited via `updated_at` + outbox UPDATE) vs. delete-and-recreate only. Recommendation: allow edit for income/expense; it matches task precedent and outbox already supports UPDATE.
-2. **Category source** — fixed enum vs. table (see §5).
-3. **Transfer exclusion** — confirm removing `transfer` from Phase 2 create path.
-4. **Reversal vs. soft-delete** — soft-delete + timestamps is probably sufficient for Phase 2; a formal reversing-entry ledger is heavier and likely belongs with sync/audit hardening. Confirm.
-5. **Budget period** — calendar month assumed for 2.5; confirm.
-6. **Dashboard currency display** — if multiple currencies exist, show per-currency cards or a primary-currency selector? Recommend per-currency sections, no conversion.
+1. **Transfer type** — **EXCLUDED from Phase 2.** Only `income` and `expense` are supported; `transactionTypeEnum` no longer includes `transfer`. Deferred until a proper account/double-entry model exists. No incomplete transfer records may be created.
+2. **Edit semantics** — in-place editing allowed in a later increment: atomic DB transaction + `UPDATE` outbox event, `created_at` preserved, `updated_at` bumped, all changes validated before persistence. **The outbox is a sync queue, not a permanent audit ledger** — synced events may be removed; do not advertise them as financial audit history. A durable change-history mechanism is deferred.
+3. **Categories** — **fixed validated taxonomy** (`INCOME_CATEGORIES`/`EXPENSE_CATEGORIES` in `financeSchemas.ts`), enforced per-type via discriminated union. No user-defined `categories` table in Phase 2; the design leaves room to add one later.
+4. **Deletion** — soft delete via `deleted_at`/`updated_at`; deleted rows excluded from retrieval and all calculations. No physical deletes. Formal reversal entries / audit ledger deferred.
+5. **Budget period** — calendar month, `Africa/Nairobi` boundaries, first→last day (leap-year safe).
+6. **Multi-currency display** — per-currency totals only; never combine currencies without an implemented, disclosed conversion. Historical NULL currency preserved as unknown.
 
-## 8. Exit condition
+## 8. Phase 2.1 delivery (this branch)
+
+- `src/features/finance/types.ts` — `Transaction` domain model (camelCase), `TransactionRow`, `transactionRowToDomain` (NULL currency preserved), `TransactionListOptions`, versioned `TransactionOutboxPayload`.
+- `src/features/finance/transactionRepository.ts` — `create` (UUID, timestamps, `synced=0`, atomic INSERT + outbox CREATE inside `withTransaction`), `getById` (soft-delete aware), `list` (type/category/currency/date-range filters, `ORDER BY date DESC, created_at DESC`, bounded `LIMIT` default 200 / max 500). Update/delete/reversal deliberately not implemented — deferred per §7.2/§7.4.
+- `src/features/finance/transactionService.ts` — validation boundary + `formatTransactionError`.
+- `src/schemas/financeSchemas.ts` — `transactionTypeEnum` narrowed to income/expense; `amountMinorSchema` (positive safe-integer minor units); `INCOME_CATEGORIES`/`EXPENSE_CATEGORIES` + per-type enums; `transactionCreateSchema` (strict discriminated union — category must match type); `transactionListOptionsSchema`; `transactionSchema` tightened to calendar-valid dates and normalized uppercase currency.
+- **No migration** — existing `transactions` table already satisfies 2.1.
+- Tests: `tests/features/finance/transactionEngine.test.ts` (real SQLite: creation/outbox payload, retrieval, NULL currency, all filters, soft-delete exclusion, atomic rollback on outbox/write failure, PK duplicate rejection) + schema suite extended (category-type matching, transfer rejection, safe-integer bound, currency normalization, list-option bounds).
+
+## 9. Exit condition
 
 A user can record income and expenses offline, categorize them, see correct per-currency balances and monthly summaries computed from real persisted data, and every mutation is atomic with its outbox event — with the same test coverage bar as Phase 1 (repository on real SQLite, service workflows, screen + store tests, all gates green).

@@ -1,5 +1,7 @@
 import {
   transactionSchema,
+  transactionCreateSchema,
+  transactionListOptionsSchema,
   toMinorUnits,
   formatMinorUnits,
 } from '../../src/schemas/financeSchemas';
@@ -114,9 +116,8 @@ describe('Finance Schemas & Monetary Input Validation', () => {
       }
     });
 
-    it('accepts all valid transaction types', () => {
-      const types = ['income', 'expense', 'transfer'] as const;
-      for (const type of types) {
+    it('accepts income and expense transaction types', () => {
+      for (const type of ['income', 'expense'] as const) {
         const result = transactionSchema.safeParse({
           amount_minor: 1000,
           type,
@@ -125,6 +126,173 @@ describe('Finance Schemas & Monetary Input Validation', () => {
         });
         expect(result.success).toBe(true);
       }
+    });
+
+    it('rejects transfer type — deferred until an account model exists', () => {
+      const result = transactionSchema.safeParse({
+        amount_minor: 1000,
+        type: 'transfer',
+        category: 'Test',
+        date: '2026-11-17',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects impossible calendar dates like 2026-02-31', () => {
+      const result = transactionSchema.safeParse({
+        amount_minor: 1000,
+        type: 'expense',
+        category: 'Food',
+        date: '2026-02-31',
+      });
+      expect(result.success).toBe(false);
+    });
+  });
+
+  describe('transactionCreateSchema — domain create input', () => {
+    const validExpense = {
+      amountMinor: 125050,
+      type: 'expense' as const,
+      category: 'food' as const,
+      date: '2026-11-17',
+    };
+
+    it('accepts a valid expense and defaults currency to KES', () => {
+      const result = transactionCreateSchema.safeParse(validExpense);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.currency).toBe('KES');
+        expect(result.data.category).toBe('food');
+      }
+    });
+
+    it('accepts a valid income with an income category', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        type: 'income',
+        category: 'salary',
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects an expense category on an income transaction', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        type: 'income',
+        category: 'food',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects an income category on an expense transaction', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        category: 'salary',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects unknown categories outside the fixed taxonomy', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        category: 'bribes',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects transfer type at the domain layer', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        type: 'transfer',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects zero, negative and fractional minor units', () => {
+      for (const amountMinor of [0, -500, 1250.5]) {
+        const result = transactionCreateSchema.safeParse({
+          ...validExpense,
+          amountMinor,
+        });
+        expect(result.success).toBe(false);
+      }
+    });
+
+    it('rejects unsafe integer amounts', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        amountMinor: Number.MAX_SAFE_INTEGER + 1,
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('rejects impossible calendar dates', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        date: '2027-02-29',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('normalizes lowercase currency codes to uppercase', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        currency: 'kes',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.currency).toBe('KES');
+      }
+    });
+
+    it('rejects malformed currency codes', () => {
+      for (const currency of ['KE', 'KESH', 'KE1', '']) {
+        const result = transactionCreateSchema.safeParse({
+          ...validExpense,
+          currency,
+        });
+        expect(result.success).toBe(false);
+      }
+    });
+
+    it('rejects unknown fields (strict object)', () => {
+      const result = transactionCreateSchema.safeParse({
+        ...validExpense,
+        synced: true,
+      });
+      expect(result.success).toBe(false);
+    });
+  });
+
+  describe('transactionListOptionsSchema', () => {
+    it('applies default limit of 200 and accepts explicit bounds', () => {
+      const result = transactionListOptionsSchema.safeParse({});
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.limit).toBe(200);
+      }
+
+      expect(
+        transactionListOptionsSchema.safeParse({ limit: 500 }).success
+      ).toBe(true);
+      expect(
+        transactionListOptionsSchema.safeParse({ limit: 501 }).success
+      ).toBe(false);
+      expect(transactionListOptionsSchema.safeParse({ limit: 0 }).success).toBe(
+        false
+      );
+    });
+
+    it('rejects invalid filter values', () => {
+      expect(
+        transactionListOptionsSchema.safeParse({ type: 'transfer' }).success
+      ).toBe(false);
+      expect(
+        transactionListOptionsSchema.safeParse({ from: '2026-02-31' }).success
+      ).toBe(false);
+      expect(
+        transactionListOptionsSchema.safeParse({ currency: 'US' }).success
+      ).toBe(false);
     });
   });
 

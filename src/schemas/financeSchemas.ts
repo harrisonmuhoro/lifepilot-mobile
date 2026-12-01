@@ -1,28 +1,131 @@
 import { z } from 'zod';
+import { isoDateSchema } from './taskSchemas';
 
-export const transactionTypeEnum = z.enum(['income', 'expense', 'transfer']);
+/**
+ * Phase 2 decision: only income and expense are supported. 'transfer'
+ * requires a proper account/double-entry model and is deferred — no
+ * incomplete transfer records may be created.
+ */
+export const transactionTypeEnum = z.enum(['income', 'expense']);
+
+/**
+ * Central category taxonomy (Phase 2 decision: fixed, validated set — no
+ * user-defined categories table yet). Values are stored verbatim in
+ * `transactions.category`; the design leaves room for a categories table
+ * later without restructuring the engine.
+ */
+export const INCOME_CATEGORIES = [
+  'salary',
+  'business',
+  'freelance',
+  'investment',
+  'gift',
+  'other',
+] as const;
+
+export const EXPENSE_CATEGORIES = [
+  'food',
+  'transport',
+  'housing',
+  'utilities',
+  'healthcare',
+  'education',
+  'entertainment',
+  'shopping',
+  'personal_care',
+  'other',
+] as const;
+
+export const incomeCategoryEnum = z.enum(INCOME_CATEGORIES);
+export const expenseCategoryEnum = z.enum(EXPENSE_CATEGORIES);
+export type IncomeCategory = z.infer<typeof incomeCategoryEnum>;
+export type ExpenseCategory = z.infer<typeof expenseCategoryEnum>;
+export type TransactionCategory = IncomeCategory | ExpenseCategory;
+
+/** ISO-4217-shaped code: exactly 3 ASCII letters, normalized to uppercase. */
+const currencyCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, 'Currency must be a 3-letter ISO code');
+
+const amountMinorSchema = z
+  .number({ invalid_type_error: 'Amount in minor units must be an integer' })
+  .int('Amount in minor units must be an integer')
+  .positive('Amount must be greater than zero')
+  .refine((n) => Number.isSafeInteger(n), 'Amount must be a safe integer');
 
 export const transactionSchema = z.object({
-  amount_minor: z
-    .number({ invalid_type_error: 'Amount in minor units must be an integer' })
-    .int('Amount in minor units must be an integer')
-    .positive('Amount must be greater than zero'),
+  amount_minor: amountMinorSchema,
   type: transactionTypeEnum,
   category: z.string().min(1, 'Category is required'),
   description: z
     .string()
     .max(255, 'Description cannot exceed 255 characters')
     .optional(),
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
-  currency: z
-    .string()
-    .length(3, 'Currency must be a 3-letter ISO code')
-    .default('KES'),
+  date: isoDateSchema,
+  currency: currencyCodeSchema.default('KES'),
 });
 
 export type TransactionFormData = z.infer<typeof transactionSchema>;
+
+const transactionCreateBase = {
+  amountMinor: amountMinorSchema,
+  description: z
+    .string()
+    .max(255, 'Description cannot exceed 255 characters')
+    .optional(),
+  // Calendar-valid YYYY-MM-DD — rejects impossible dates like 2026-02-31.
+  date: isoDateSchema,
+  // KES default for new records; historical NULL currencies are never
+  // produced here — NULL only exists on pre-existing rows.
+  currency: currencyCodeSchema.default('KES'),
+};
+
+/**
+ * Creation input (camelCase domain shape). A discriminated union enforces
+ * that the category belongs to the transaction's type — an income
+ * transaction cannot carry an expense category and vice versa.
+ */
+export const transactionCreateSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      ...transactionCreateBase,
+      type: z.literal('income'),
+      category: incomeCategoryEnum,
+    })
+    .strict(),
+  z
+    .object({
+      ...transactionCreateBase,
+      type: z.literal('expense'),
+      category: expenseCategoryEnum,
+    })
+    .strict(),
+]);
+
+export type TransactionCreateInput = z.infer<typeof transactionCreateSchema>;
+/** Caller-facing create payload — `currency` optional (defaults to KES). */
+export type TransactionCreateRequest = z.input<typeof transactionCreateSchema>;
+
+/**
+ * List/filter options for transaction history. All fields optional;
+ * `limit` is bounded so history queries can never be unbounded.
+ */
+export const transactionListOptionsSchema = z
+  .object({
+    type: transactionTypeEnum.optional(),
+    category: z.string().min(1).optional(),
+    currency: currencyCodeSchema.optional(),
+    from: isoDateSchema.optional(),
+    to: isoDateSchema.optional(),
+    limit: z.number().int().min(1).max(500).default(200),
+  })
+  .strict();
+
+export type TransactionListOptionsInput = z.infer<
+  typeof transactionListOptionsSchema
+>;
 
 /**
  * Converts a major currency string or number (e.g. "1250.50" or 1250.5) to integer minor units (e.g. 125050)
