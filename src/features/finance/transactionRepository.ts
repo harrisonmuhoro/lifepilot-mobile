@@ -375,4 +375,50 @@ export class TransactionRepository {
 
     return { month: parsed, currencies };
   }
+
+  /**
+   * Expense spending totals for one month, grouped by (category,
+   * currency) — the input the budget service joins against active
+   * budgets. Same rules as monthly summaries: all active rows, integer
+   * SUM(), safe-integer validation, NULL currency preserved as its own
+   * group (it can never match an explicit-currency budget).
+   */
+  async getExpenseTotalsForMonth(
+    month: string
+  ): Promise<
+    { category: string; currency: string | null; totalMinor: number }[]
+  > {
+    const parsed = monthSchema.parse(month);
+    const { from, toExclusive } = monthRange(parsed);
+
+    interface SpendingRow {
+      category: string;
+      currency: string | null;
+      total_minor: number;
+    }
+
+    const rows = await this.db.getAllAsync<SpendingRow>(
+      `SELECT category, currency, SUM(amount_minor) AS total_minor
+       FROM transactions
+       WHERE deleted_at IS NULL
+         AND type = 'expense'
+         AND date >= ?
+         AND date < ?
+       GROUP BY category, currency;`,
+      [from, toExclusive]
+    );
+
+    return rows.map((row) => {
+      if (!Number.isSafeInteger(row.total_minor)) {
+        throw new Error(
+          `Expense aggregate for ${parsed} exceeds the safe integer range`
+        );
+      }
+      return {
+        category: row.category,
+        currency: row.currency,
+        totalMinor: row.total_minor,
+      };
+    });
+  }
 }

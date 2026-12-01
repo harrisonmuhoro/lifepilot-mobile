@@ -11,11 +11,15 @@ import { LoadingState } from '../../src/components/common/LoadingState';
 import { ErrorState } from '../../src/components/common/ErrorState';
 import { TransactionRow } from '../../src/components/finance/TransactionRow';
 import { MonthlySummaryCard } from '../../src/components/finance/MonthlySummaryCard';
+import { BudgetEnvelopeCard } from '../../src/components/finance/BudgetEnvelopeCard';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useFinanceStore } from '../../src/stores/financeStore';
 import type { TransactionFilter } from '../../src/stores/financeStore';
 import { shiftMonth } from '../../src/utils/dates';
-import type { Transaction } from '../../src/features/finance/types';
+import type {
+  BudgetEnvelope,
+  Transaction,
+} from '../../src/features/finance/types';
 
 const FILTERS: { key: TransactionFilter; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -62,14 +66,22 @@ export default function FinanceScreen() {
     deleteTransaction,
     loadSummary,
     setSummaryMonth,
+    budgets,
+    budgetsLoading,
+    budgetsError,
+    isBudgetMutating,
+    budgetRefreshWarning,
+    loadBudgets,
+    deleteBudget,
   } = useFinanceStore();
 
-  // Reload whenever the tab regains focus (e.g. returning from the form).
+  // Reload whenever the tab regains focus (e.g. returning from a form).
   useFocusEffect(
     useCallback(() => {
       void loadTransactions();
       void loadSummary();
-    }, [loadTransactions, loadSummary])
+      void loadBudgets();
+    }, [loadTransactions, loadSummary, loadBudgets])
   );
 
   const openCreate = () => router.push('/transaction-form');
@@ -95,6 +107,29 @@ export default function FinanceScreen() {
           text: 'Delete',
           style: 'destructive',
           onPress: () => runMutation(deleteTransaction(txn.id)),
+        },
+      ]
+    );
+  };
+
+  const openBudgetCreate = () =>
+    router.push({ pathname: '/budget-form', params: { month: summaryMonth } });
+  const openBudgetEdit = (envelope: BudgetEnvelope) =>
+    router.push({
+      pathname: '/budget-form',
+      params: { id: envelope.budget.id },
+    });
+
+  const handleBudgetDelete = (envelope: BudgetEnvelope) => {
+    Alert.alert(
+      'Delete budget?',
+      `The ${envelope.budget.category} budget for ${envelope.budget.month} will be removed.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => runMutation(deleteBudget(envelope.budget.id)),
         },
       ]
     );
@@ -184,6 +219,81 @@ export default function FinanceScreen() {
         />
       </View>
 
+      {/* Budget envelopes for the selected month */}
+      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
+        <View style={styles.budgetHeaderRow}>
+          <Text variant="label" color="secondary">
+            Budgets
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={openBudgetCreate}
+            accessibilityRole="button"
+            accessibilityLabel="Add budget"
+            disabled={isBudgetMutating}
+            style={[
+              styles.addBudgetButton,
+              {
+                backgroundColor: colors.primary,
+                borderRadius: borderRadius.md,
+              },
+            ]}
+          >
+            <Plus size={16} color={colors.primaryContent} />
+            <Text
+              variant="bodySm"
+              weight="semiBold"
+              style={{ color: colors.primaryContent }}
+            >
+              Add
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {budgetRefreshWarning && (
+          <Text variant="caption" color="warning" style={{ marginBottom: 8 }}>
+            {budgetRefreshWarning}
+          </Text>
+        )}
+
+        {budgetsLoading ? (
+          <Text variant="bodySm" color="secondary">
+            Loading budgets...
+          </Text>
+        ) : budgetsError ? (
+          <View>
+            <Text variant="bodySm" color="danger">
+              {budgetsError}
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => void loadBudgets()}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading budgets"
+              style={{ marginTop: 8 }}
+            >
+              <Text variant="bodySm" weight="semiBold" color="primary">
+                Retry
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : budgets.length === 0 ? (
+          <Text variant="bodySm" color="secondary">
+            No budgets for this month — set spending limits per category.
+          </Text>
+        ) : (
+          budgets.map((envelope) => (
+            <BudgetEnvelopeCard
+              key={envelope.budget.id}
+              envelope={envelope}
+              onEdit={openBudgetEdit}
+              onDelete={handleBudgetDelete}
+              disabled={isBudgetMutating}
+            />
+          ))
+        )}
+      </View>
+
       {/* Filter chips */}
       <View
         style={[
@@ -271,6 +381,19 @@ const styles = StyleSheet.create({
     padding: 8,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  budgetHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  addBudgetButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   filterRow: {
     flexDirection: 'row',
