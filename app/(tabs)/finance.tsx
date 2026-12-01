@@ -12,12 +12,17 @@ import { ErrorState } from '../../src/components/common/ErrorState';
 import { TransactionRow } from '../../src/components/finance/TransactionRow';
 import { MonthlySummaryCard } from '../../src/components/finance/MonthlySummaryCard';
 import { BudgetEnvelopeCard } from '../../src/components/finance/BudgetEnvelopeCard';
+import { SavingsTargetCard } from '../../src/components/finance/SavingsTargetCard';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useFinanceStore } from '../../src/stores/financeStore';
-import type { TransactionFilter } from '../../src/stores/financeStore';
+import type {
+  TransactionFilter,
+  SavingsFilter,
+} from '../../src/stores/financeStore';
 import { shiftMonth } from '../../src/utils/dates';
 import type {
   BudgetEnvelope,
+  SavingsTargetProgress,
   Transaction,
 } from '../../src/features/finance/types';
 
@@ -73,6 +78,14 @@ export default function FinanceScreen() {
     budgetRefreshWarning,
     loadBudgets,
     deleteBudget,
+    savingsTargets,
+    savingsLoading,
+    savingsError,
+    isSavingsMutating,
+    savingsRefreshWarning,
+    savingsFilter,
+    loadSavings,
+    setSavingsFilter,
   } = useFinanceStore();
 
   // Reload whenever the tab regains focus (e.g. returning from a form).
@@ -81,7 +94,8 @@ export default function FinanceScreen() {
       void loadTransactions();
       void loadSummary();
       void loadBudgets();
-    }, [loadTransactions, loadSummary, loadBudgets])
+      void loadSavings();
+    }, [loadTransactions, loadSummary, loadBudgets, loadSavings])
   );
 
   const openCreate = () => router.push('/transaction-form');
@@ -134,6 +148,21 @@ export default function FinanceScreen() {
       ]
     );
   };
+
+  const openSavingsCreate = () =>
+    router.push({ pathname: '/savings-target-form' });
+  const openSavingsDetails = (progress: SavingsTargetProgress) =>
+    router.push({
+      pathname: '/savings-target-details',
+      params: { id: progress.target.id },
+    });
+
+  const SAVINGS_FILTERS: { key: SavingsFilter; label: string }[] = [
+    { key: 'active', label: 'Active' },
+    { key: 'completed', label: 'Done' },
+    { key: 'archived', label: 'Archived' },
+    { key: 'all', label: 'All' },
+  ];
 
   const renderBody = () => {
     if (isLoading) {
@@ -289,6 +318,118 @@ export default function FinanceScreen() {
               onEdit={openBudgetEdit}
               onDelete={handleBudgetDelete}
               disabled={isBudgetMutating}
+            />
+          ))
+        )}
+      </View>
+
+      {/* Savings targets — progress comes only from recorded contributions */}
+      <View style={{ paddingHorizontal: spacing.lg, marginTop: spacing.sm }}>
+        <View style={styles.budgetHeaderRow}>
+          <Text variant="label" color="secondary">
+            Savings
+          </Text>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={openSavingsCreate}
+            accessibilityRole="button"
+            accessibilityLabel="Add savings target"
+            disabled={isSavingsMutating}
+            style={[
+              styles.addBudgetButton,
+              {
+                backgroundColor: colors.primary,
+                borderRadius: borderRadius.md,
+              },
+            ]}
+          >
+            <Plus size={16} color={colors.primaryContent} />
+            <Text
+              variant="bodySm"
+              weight="semiBold"
+              style={{ color: colors.primaryContent }}
+            >
+              Add
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.filterRow, { marginBottom: spacing.sm }]}>
+          {SAVINGS_FILTERS.map((f) => {
+            const isActive = savingsFilter === f.key;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                activeOpacity={0.7}
+                onPress={() => void setSavingsFilter(f.key)}
+                accessibilityRole="button"
+                accessibilityLabel={`Savings filter: ${f.label}`}
+                accessibilityState={{ selected: isActive }}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: isActive
+                      ? colors.primary
+                      : colors.surfaceSubtle,
+                    borderRadius: borderRadius.full,
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.xs + 2,
+                  },
+                ]}
+              >
+                <Text
+                  variant="bodySm"
+                  weight={isActive ? 'semiBold' : 'regular'}
+                  style={{
+                    color: isActive
+                      ? colors.primaryContent
+                      : colors.textSecondary,
+                  }}
+                >
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {savingsRefreshWarning && (
+          <Text variant="caption" color="warning" style={{ marginBottom: 8 }}>
+            {savingsRefreshWarning}
+          </Text>
+        )}
+
+        {savingsLoading ? (
+          <Text variant="bodySm" color="secondary">
+            Loading savings...
+          </Text>
+        ) : savingsError ? (
+          <View>
+            <Text variant="bodySm" color="danger">
+              {savingsError}
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => void loadSavings()}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading savings"
+              style={{ marginTop: 8 }}
+            >
+              <Text variant="bodySm" weight="semiBold" color="primary">
+                Retry
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : savingsTargets.length === 0 ? (
+          <Text variant="bodySm" color="secondary">
+            No savings targets — set a goal and record contributions toward it.
+          </Text>
+        ) : (
+          savingsTargets.map((progress) => (
+            <SavingsTargetCard
+              key={progress.target.id}
+              progress={progress}
+              onPress={openSavingsDetails}
             />
           ))
         )}

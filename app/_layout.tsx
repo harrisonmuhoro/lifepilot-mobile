@@ -80,6 +80,18 @@ export default function RootLayout() {
           name="budget-form"
           options={{ presentation: 'modal', headerShown: false }}
         />
+        <Stack.Screen
+          name="savings-target-form"
+          options={{ presentation: 'modal', headerShown: false }}
+        />
+        <Stack.Screen
+          name="savings-contribution-form"
+          options={{ presentation: 'modal', headerShown: false }}
+        />
+        <Stack.Screen
+          name="savings-target-details"
+          options={{ headerShown: false }}
+        />
       </Stack>
     </QueryClientProvider>
   );
