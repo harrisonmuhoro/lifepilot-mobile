@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding. Phase 1.3.1 reliability hardening (mutation error surfacing, duplicate-mutation guard, Nairobi date rollover, custom-date validation, doc reconciliation) in progress on `fix/phase-1.3-planner-hardening`.
+**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`); Phase 1.3.1 reliability hardening merged via PR #5 (`8d036fe`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding. Phase 1.3.2 reliability fixes (Nairobi date-rollover refresh trigger, mutation/refresh failure separation, mutation error logging) in review on `fix/phase-1.3.2-planner-reliability`.
 **CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
@@ -35,6 +35,17 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 
 - Functional Planner UI fully offline: real lists per filter, create/edit modal, complete/reopen, confirmed soft-delete, mutation error alerts, duplicate-mutation guard (`isMutating`), `Africa/Nairobi` today computed per render (no stale-midnight bug).
 - `src/utils/dates.ts` — `todayInNairobi`, `addDays`, `formatDueDate`.
+
+**Delivered in Phase 1.3.1** (merged via PR #5, merge commit `8d036fe`):
+
+- Mutation failures surface `Alert.alert` instead of being swallowed; `isMutating` disables row actions.
+- `todayInNairobi()` no longer indefinitely memoized in Planner/task-form.
+- `resolveDueDate` rejects blank/invalid custom dates instead of silently meaning "No date".
+
+**Delivered in Phase 1.3.2** (this branch):
+
+- `useNairobiToday` hook: reactive Nairobi date via interval + `AppState` foreground check; Planner refetches when the calendar day rolls over.
+- `plannerStore` separates a persisted mutation from a subsequent list-refresh failure (no false "action failed", no duplicate-create risk on retry) and logs mutation failures with operation context.
 
 **Remaining gaps:**
 
@@ -77,7 +88,7 @@ Validation: all inputs through `taskSchema` (Zod) before repository calls; exten
 
 ### 3.4 UI (`app/(tabs)/planner.tsx` + new screens) — Phase 1.3 scope
 
-> This section describes Phase 1.3 work. Phase 1.1 delivered only the domain/data layer; the Planner screen remains unwired until 1.3.
+> This section describes Phase 1.3 work. Phase 1.1 delivered only the domain/data layer; the Planner screen was unwired until 1.3 — it is now wired and merged (PR #4), with reliability hardening in 1.3.1 (PR #5) and 1.3.2.
 
 - Wire the header `+` button and `EmptyState` action to open a create-task sheet/screen.
 - Task list rendering per active filter:
