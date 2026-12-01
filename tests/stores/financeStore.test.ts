@@ -1,9 +1,15 @@
 import {
   useFinanceStore,
   setFinanceServiceForTesting,
+  setBudgetServiceForTesting,
 } from '../../src/stores/financeStore';
 import { TransactionService } from '../../src/features/finance/transactionService';
-import type { Transaction } from '../../src/features/finance/types';
+import { BudgetService } from '../../src/features/finance/budgetService';
+import type {
+  Budget,
+  BudgetEnvelope,
+  Transaction,
+} from '../../src/features/finance/types';
 import { logger } from '../../src/utils/logger';
 
 const sampleTransaction: Transaction = {
@@ -42,6 +48,37 @@ const makeService = () =>
     getMonthlySummary: jest.fn().mockResolvedValue(sampleSummary),
   }) as unknown as TransactionService;
 
+const sampleBudget: Budget = {
+  id: 'budget-1',
+  month: '2026-12',
+  category: 'food',
+  amountMinor: 1500000,
+  currency: 'KES',
+  synced: false,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  deletedAt: null,
+};
+
+const sampleEnvelope: BudgetEnvelope = {
+  budget: sampleBudget,
+  spentMinor: 400000,
+  remainingMinor: 1100000,
+  overspentMinor: 0,
+  utilizationPercent: 27,
+  isOverBudget: false,
+};
+
+const makeBudgetService = () =>
+  ({
+    getMonthlyBudgets: jest.fn().mockResolvedValue([sampleEnvelope]),
+    getCurrentMonthBudgets: jest.fn().mockResolvedValue([sampleEnvelope]),
+    createBudget: jest.fn().mockResolvedValue(sampleBudget),
+    updateBudget: jest.fn().mockResolvedValue(sampleBudget),
+    deleteBudget: jest.fn().mockResolvedValue(sampleBudget),
+    getBudgetById: jest.fn().mockResolvedValue(sampleBudget),
+  }) as unknown as BudgetService;
+
 const resetStore = () => {
   useFinanceStore.setState({
     transactions: [],
@@ -54,17 +91,25 @@ const resetStore = () => {
     summary: null,
     summaryLoading: false,
     summaryError: null,
+    budgets: [],
+    budgetsLoading: false,
+    budgetsError: null,
+    isBudgetMutating: false,
+    budgetRefreshWarning: null,
+    budgetsLoaded: false,
   });
 };
 
 describe('financeStore', () => {
   beforeEach(() => {
     setFinanceServiceForTesting(makeService());
+    setBudgetServiceForTesting(makeBudgetService());
     resetStore();
   });
 
   afterAll(() => {
     setFinanceServiceForTesting(null);
+    setBudgetServiceForTesting(null);
   });
 
   it('loadTransactions lists all transactions by default', async () => {
@@ -329,6 +374,216 @@ describe('financeStore', () => {
       ]);
       expect(useFinanceStore.getState().error).toBeNull();
       expect(useFinanceStore.getState().summaryError).toBe('summary broke');
+    });
+  });
+
+  describe('budget envelopes', () => {
+    it('loadBudgets fetches envelopes for the summary month', async () => {
+      const service = makeBudgetService();
+      setBudgetServiceForTesting(service);
+      const budgetsMock = service.getMonthlyBudgets as jest.Mock;
+
+      await useFinanceStore.getState().loadBudgets();
+
+      expect(budgetsMock).toHaveBeenCalledWith('2026-12');
+      expect(useFinanceStore.getState().budgets).toEqual([sampleEnvelope]);
+      expect(useFinanceStore.getState().budgetsLoaded).toBe(true);
+      expect(useFinanceStore.getState().budgetsError).toBeNull();
+      expect(useFinanceStore.getState().budgetsLoading).toBe(false);
+    });
+
+    it('loadBudgets accepts an explicit month override', async () => {
+      const service = makeBudgetService();
+      setBudgetServiceForTesting(service);
+      const budgetsMock = service.getMonthlyBudgets as jest.Mock;
+
+      await useFinanceStore.getState().loadBudgets('2027-03');
+
+      expect(budgetsMock).toHaveBeenCalledWith('2027-03');
+    });
+
+    it('setSummaryMonth loads budgets for the same selected month', async () => {
+      const txnService = makeService();
+      const budgetService = makeBudgetService();
+      setFinanceServiceForTesting(txnService);
+      setBudgetServiceForTesting(budgetService);
+      const budgetsMock = budgetService.getMonthlyBudgets as jest.Mock;
+
+      await useFinanceStore.getState().setSummaryMonth('2026-11');
+
+      expect(budgetsMock).toHaveBeenCalledWith('2026-11');
+      expect(useFinanceStore.getState().budgets).toEqual([sampleEnvelope]);
+    });
+
+    it('drops stale budget responses when months change rapidly', async () => {
+      const resolvers: ((v: unknown) => void)[] = [];
+      const service = {
+        getMonthlyBudgets: jest.fn().mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              resolvers.push(resolve);
+            })
+        ),
+      } as unknown as BudgetService;
+      setBudgetServiceForTesting(service);
+
+      const first = useFinanceStore.getState().loadBudgets('2026-11');
+      const second = useFinanceStore.getState().loadBudgets('2026-10');
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      resolvers[1]?.([sampleEnvelope]);
+      resolvers[0]?.([{ ...sampleEnvelope, spentMinor: 999 }]);
+      await Promise.all([first, second]);
+
+      // The stale first response must not overwrite the newer one.
+      expect(useFinanceStore.getState().budgets).toEqual([sampleEnvelope]);
+      expect(useFinanceStore.getState().budgetsLoading).toBe(false);
+    });
+
+    it('budget load failure surfaces an error and keeps prior envelopes', async () => {
+      const service = makeBudgetService();
+      setBudgetServiceForTesting(service);
+      await useFinanceStore.getState().loadBudgets();
+      expect(useFinanceStore.getState().budgets).toHaveLength(1);
+
+      (service.getMonthlyBudgets as jest.Mock).mockRejectedValue(
+        new Error('budgets broke')
+      );
+      await useFinanceStore.getState().refreshBudgets();
+
+      expect(useFinanceStore.getState().budgetsError).toBe('budgets broke');
+      expect(useFinanceStore.getState().budgets).toHaveLength(1);
+      expect(useFinanceStore.getState().budgetsLoading).toBe(false);
+    });
+
+    it('budget failure does not disturb transactions or the summary', async () => {
+      const txnService = makeService();
+      const budgetService = {
+        getMonthlyBudgets: jest
+          .fn()
+          .mockRejectedValue(new Error('budget db gone')),
+      } as unknown as BudgetService;
+      setFinanceServiceForTesting(txnService);
+      setBudgetServiceForTesting(budgetService);
+
+      await useFinanceStore.getState().loadTransactions();
+      await useFinanceStore.getState().loadSummary();
+      await useFinanceStore.getState().loadBudgets();
+
+      expect(useFinanceStore.getState().transactions).toEqual([
+        sampleTransaction,
+      ]);
+      expect(useFinanceStore.getState().summary).toEqual(sampleSummary);
+      expect(useFinanceStore.getState().budgetsError).toBe('budget db gone');
+      expect(useFinanceStore.getState().error).toBeNull();
+      expect(useFinanceStore.getState().summaryError).toBeNull();
+    });
+
+    it('createBudget delegates, refreshes envelopes and resolves on refresh failure', async () => {
+      const service = makeBudgetService();
+      setBudgetServiceForTesting(service);
+      const createMock = service.createBudget as jest.Mock;
+      const input = {
+        month: '2026-12',
+        category: 'food' as const,
+        amountMinor: 100,
+        currency: 'KES',
+      };
+
+      const result = await useFinanceStore.getState().createBudget(input);
+
+      expect(createMock).toHaveBeenCalledWith(input);
+      expect(result).toEqual(sampleBudget);
+      expect(useFinanceStore.getState().budgets).toEqual([sampleEnvelope]);
+      expect(useFinanceStore.getState().isBudgetMutating).toBe(false);
+    });
+
+    it('reports success even when the post-mutation envelope refresh fails', async () => {
+      const service = makeBudgetService();
+      setBudgetServiceForTesting(service);
+      (service.getMonthlyBudgets as jest.Mock).mockRejectedValue(
+        new Error('refresh broke')
+      );
+
+      const result = await useFinanceStore.getState().createBudget({
+        month: '2026-12',
+        category: 'food',
+        amountMinor: 100,
+        currency: 'KES',
+      });
+
+      // The write persisted — success must be reported so the user does
+      // not retry and create a duplicate budget.
+      expect(result).toEqual(sampleBudget);
+      expect(useFinanceStore.getState().budgetRefreshWarning).toBe(
+        'Saved, but the budget list could not be refreshed.'
+      );
+      expect(useFinanceStore.getState().budgetsError).toBeNull();
+      expect(useFinanceStore.getState().isBudgetMutating).toBe(false);
+    });
+
+    it('updateBudget and deleteBudget delegate by id', async () => {
+      const service = makeBudgetService();
+      setBudgetServiceForTesting(service);
+
+      await useFinanceStore
+        .getState()
+        .updateBudget('budget-1', { amountMinor: 200 });
+      await useFinanceStore.getState().deleteBudget('budget-1');
+
+      expect(service.updateBudget).toHaveBeenCalledWith('budget-1', {
+        amountMinor: 200,
+      });
+      expect(service.deleteBudget).toHaveBeenCalledWith('budget-1');
+    });
+
+    it('rejects a duplicate budget mutation while one is in flight', async () => {
+      let resolveCreate: (b: Budget) => void = () => {};
+      const pending = new Promise<Budget>((resolve) => {
+        resolveCreate = resolve;
+      });
+      const service = {
+        getMonthlyBudgets: jest.fn().mockResolvedValue([]),
+        createBudget: jest.fn().mockReturnValue(pending),
+      } as unknown as BudgetService;
+      setBudgetServiceForTesting(service);
+
+      const input = {
+        month: '2026-12',
+        category: 'food' as const,
+        amountMinor: 100,
+        currency: 'KES',
+      };
+      const first = useFinanceStore.getState().createBudget(input);
+      await expect(
+        useFinanceStore.getState().createBudget(input)
+      ).rejects.toThrow('already in progress');
+
+      resolveCreate(sampleBudget);
+      await first;
+      expect(useFinanceStore.getState().isBudgetMutating).toBe(false);
+    });
+
+    it('refreshes budgets after a transaction mutation once loaded', async () => {
+      const txnService = makeService();
+      const budgetService = makeBudgetService();
+      setFinanceServiceForTesting(txnService);
+      setBudgetServiceForTesting(budgetService);
+
+      await useFinanceStore.getState().loadBudgets();
+      (budgetService.getMonthlyBudgets as jest.Mock).mockClear();
+
+      await useFinanceStore.getState().createTransaction({
+        amountMinor: 5000,
+        type: 'expense',
+        category: 'food',
+        date: '2026-11-17',
+      });
+
+      // Transaction writes change budget spending — envelopes reload.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(budgetService.getMonthlyBudgets).toHaveBeenCalledWith('2026-12');
     });
   });
 });

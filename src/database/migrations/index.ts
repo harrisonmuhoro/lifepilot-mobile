@@ -3,6 +3,7 @@ import { migration001 } from './001_initial_schema';
 import { migration002 } from './002_convert_transaction_amounts_to_minor_units';
 import { migration003 } from './003_transaction_currency_integrity';
 import { migration004 } from './004_task_completion_metadata';
+import { migration005 } from './005_budget_envelopes';
 
 /**
  * List of all database migrations in sequential order.
@@ -13,4 +14,5 @@ export const migrations: Migration[] = [
   migration002,
   migration003,
   migration004,
+  migration005,
 ];

@@ -166,6 +166,46 @@ export type TransactionListOptionsInput = z.infer<
 >;
 
 /**
+ * Budget envelopes (Phase 2.5). A budget is a monthly spending plan for
+ * ONE expense category in ONE explicit currency — never an account
+ * balance, never a restriction on recording expenses.
+ */
+export const budgetCreateSchema = z
+  .object({
+    month: monthSchema,
+    // Expense categories only — income categories are rejected by the enum.
+    category: expenseCategoryEnum,
+    amountMinor: amountMinorSchema,
+    // Explicit currency required in storage; KES is the create default.
+    currency: currencyCodeSchema.default('KES'),
+  })
+  .strict();
+
+export type BudgetCreateInput = z.infer<typeof budgetCreateSchema>;
+export type BudgetCreateRequest = z.input<typeof budgetCreateSchema>;
+
+/**
+ * Budget update: partial changes to the envelope identity/limit.
+ * id/created_at/updated_at/deleted_at/synced are never updatable.
+ * The repository validates the merged (month, category, currency)
+ * identity against other active budgets before persisting.
+ */
+export const budgetUpdateSchema = z
+  .object({
+    month: monthSchema.optional(),
+    category: expenseCategoryEnum.optional(),
+    amountMinor: amountMinorSchema.optional(),
+    currency: currencyCodeSchema.optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Update must contain at least one field',
+  });
+
+export type BudgetUpdateInput = z.infer<typeof budgetUpdateSchema>;
+export type BudgetUpdateRequest = z.input<typeof budgetUpdateSchema>;
+
+/**
  * Converts a major currency string or number (e.g. "1250.50" or 1250.5) to integer minor units (e.g. 125050)
  * without floating-point arithmetic errors.
  * Accepts only explicit decimal monetary formats: optional negative sign, integer part, optional 1-2 decimal places.

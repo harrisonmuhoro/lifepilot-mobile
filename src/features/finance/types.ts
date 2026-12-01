@@ -1,4 +1,6 @@
 import type {
+  BudgetCreateInput,
+  ExpenseCategory,
   TransactionCategory,
   TransactionCreateInput,
 } from '../../schemas/financeSchemas';
@@ -99,6 +101,77 @@ export interface MonthlyFinancialSummary {
 }
 
 /**
+ * A monthly budget envelope: a spending limit for one expense category
+ * in one explicit currency for one calendar month. A budget is a plan —
+ * it never blocks or modifies transactions and is never a balance.
+ */
+export interface Budget {
+  id: string;
+  /** YYYY-MM calendar month (Africa/Nairobi convention). */
+  month: string;
+  category: ExpenseCategory;
+  amountMinor: number;
+  /** Always a concrete ISO code — budgets never have NULL currency. */
+  currency: string;
+  synced: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+/** Raw `budgets` table row (snake_case). Internal to the repository. */
+export interface BudgetRow {
+  id: string;
+  month: string;
+  category: string;
+  amount_minor: number;
+  currency: string;
+  synced: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export const budgetRowToDomain = (row: BudgetRow): Budget => ({
+  id: row.id,
+  month: row.month,
+  category: row.category as ExpenseCategory,
+  amountMinor: row.amount_minor,
+  currency: row.currency,
+  synced: row.synced === 1,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  deletedAt: row.deleted_at,
+});
+
+/**
+ * A budget joined with actual spending derived from persisted expense
+ * transactions. `remainingMinor` may be NEGATIVE when overspent — the
+ * real figure is never clamped for display convenience.
+ */
+export interface BudgetEnvelope {
+  budget: Budget;
+  spentMinor: number;
+  /** amountMinor - spentMinor; negative means overspent. */
+  remainingMinor: number;
+  /** max(spentMinor - amountMinor, 0). */
+  overspentMinor: number;
+  /** Integer-derived percentage for presentation (e.g. 60, 124). */
+  utilizationPercent: number;
+  isOverBudget: boolean;
+}
+
+/**
+ * Outbox payload contract for budget entities
+ * (entity_type = 'budget'). Versioned like the transaction payload.
+ */
+export interface BudgetOutboxPayload {
+  version: 1;
+  entity: 'budget';
+  budget: Budget;
+}
+
+/**
  * Outbox payload contract for transaction entities
  * (entity_type = 'transaction'). Versioned so Phase 3 sync can evolve
  * the shape safely. NOTE: the outbox is a sync queue, not a permanent
@@ -110,4 +183,4 @@ export interface TransactionOutboxPayload {
   transaction: Transaction;
 }
 
-export type { TransactionCreateInput };
+export type { TransactionCreateInput, BudgetCreateInput };

@@ -2,7 +2,11 @@ import renderer, { act } from 'react-test-renderer';
 import { TouchableOpacity, Alert } from 'react-native';
 import FinanceScreen from '../../../app/(tabs)/finance';
 import { useFinanceStore } from '../../../src/stores/financeStore';
-import type { Transaction } from '../../../src/features/finance/types';
+import type {
+  Budget,
+  BudgetEnvelope,
+  Transaction,
+} from '../../../src/features/finance/types';
 
 const mockPush = jest.fn();
 
@@ -38,6 +42,27 @@ const sampleSummary = {
   ],
 };
 
+const sampleBudget: Budget = {
+  id: 'budget-1',
+  month: '2026-12',
+  category: 'food',
+  amountMinor: 1500000,
+  currency: 'KES',
+  synced: false,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  deletedAt: null,
+};
+
+const sampleEnvelope: BudgetEnvelope = {
+  budget: sampleBudget,
+  spentMinor: 400000,
+  remainingMinor: 1100000,
+  overspentMinor: 0,
+  utilizationPercent: 27,
+  isOverBudget: false,
+};
+
 const presetStore = (over: Record<string, unknown> = {}) => {
   useFinanceStore.setState({
     transactions: [],
@@ -50,6 +75,17 @@ const presetStore = (over: Record<string, unknown> = {}) => {
     summary: null,
     summaryLoading: false,
     summaryError: null,
+    budgets: [],
+    budgetsLoading: false,
+    budgetsError: null,
+    isBudgetMutating: false,
+    budgetRefreshWarning: null,
+    budgetsLoaded: false,
+    loadBudgets: jest.fn().mockResolvedValue(undefined),
+    refreshBudgets: jest.fn().mockResolvedValue(undefined),
+    createBudget: jest.fn(),
+    updateBudget: jest.fn(),
+    deleteBudget: jest.fn().mockResolvedValue(sampleBudget),
     loadTransactions: jest.fn().mockResolvedValue(undefined),
     setFilter: jest.fn().mockResolvedValue(undefined),
     createTransaction: jest.fn(),
@@ -323,6 +359,142 @@ describe('FinanceScreen', () => {
       const component = renderScreen();
       const json = textContent(component);
       expect(json).toContain('unknown currency');
+    });
+  });
+
+  describe('budget section', () => {
+    it('shows the empty state and an Add budget action', () => {
+      presetStore({ budgets: [] });
+      const component = renderScreen();
+      const json = textContent(component);
+      expect(json).toContain('Budgets');
+      expect(json).toContain('No budgets for this month');
+
+      const add = findButton(component, 'Add budget');
+      act(() => add.props.onPress());
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/budget-form',
+        params: { month: '2026-12' },
+      });
+    });
+
+    it('renders real envelopes with amounts, currency and utilization', () => {
+      presetStore({ budgets: [sampleEnvelope] });
+      const component = renderScreen();
+      const json = textContent(component);
+      expect(json).toContain('Food');
+      expect(json).toContain('KES');
+      expect(json).toContain('2026-12');
+      expect(json).toContain('Budget');
+      expect(json).toContain('Spent');
+      expect(json).toContain('Remaining');
+      expect(json).toMatch(/27\s*%\s*used/);
+      // Formatted minor units, never a "balance".
+      expect(json).toContain('KES 15,000.00');
+      expect(json).toContain('KES 4,000.00');
+      expect(json).not.toContain('Balance');
+    });
+
+    it('shows overspending honestly without clamping', () => {
+      presetStore({
+        budgets: [
+          {
+            ...sampleEnvelope,
+            spentMinor: 620000,
+            remainingMinor: -120000,
+            overspentMinor: 120000,
+            utilizationPercent: 41,
+            isOverBudget: false,
+          },
+          {
+            budget: { ...sampleBudget, amountMinor: 500000 },
+            spentMinor: 620000,
+            remainingMinor: -120000,
+            overspentMinor: 120000,
+            utilizationPercent: 124,
+            isOverBudget: true,
+          },
+        ],
+      });
+      const component = renderScreen();
+      const json = textContent(component);
+      expect(json).toContain('Overspent');
+      expect(json).toMatch(/124\s*%\s*used/);
+      expect(json).toContain('over budget');
+      expect(json).toContain('KES 1,200.00');
+    });
+
+    it('navigates to edit with the budget id and confirms before delete', () => {
+      const deleteBudget = jest.fn().mockResolvedValue(sampleBudget);
+      presetStore({ budgets: [sampleEnvelope], deleteBudget });
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+      const component = renderScreen();
+
+      const edit = findButton(component, 'Edit budget: Food');
+      act(() => edit.props.onPress());
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/budget-form',
+        params: { id: 'budget-1' },
+      });
+
+      const del = findButton(component, 'Delete budget: Food');
+      act(() => del.props.onPress());
+      expect(alertSpy).toHaveBeenCalledWith(
+        'Delete budget?',
+        expect.stringContaining('food'),
+        expect.any(Array)
+      );
+      const buttons = (alertSpy.mock.calls[0]?.[2] ?? []) as {
+        text: string;
+        style?: string;
+        onPress?: () => void;
+      }[];
+      const cancel = buttons.find((b) => b.style === 'cancel');
+      const destructive = buttons.find((b) => b.style === 'destructive');
+
+      act(() => cancel?.onPress?.());
+      expect(deleteBudget).not.toHaveBeenCalled();
+      act(() => destructive?.onPress?.());
+      expect(deleteBudget).toHaveBeenCalledWith('budget-1');
+    });
+
+    it('shows loading, error-with-retry and refresh warning states', () => {
+      const loadBudgets = jest.fn().mockResolvedValue(undefined);
+      presetStore({ budgetsLoading: true, loadBudgets });
+      let component = renderScreen();
+      expect(textContent(component)).toContain('Loading budgets');
+
+      presetStore({
+        budgetsLoading: false,
+        budgetsError: 'budgets broke',
+        loadBudgets,
+      });
+      component = renderScreen();
+      expect(textContent(component)).toContain('budgets broke');
+      const retry = findButton(component, 'Retry loading budgets');
+      act(() => retry.props.onPress());
+      expect(loadBudgets).toHaveBeenCalled();
+
+      presetStore({
+        budgetsError: null,
+        budgetRefreshWarning:
+          'Saved, but the budget list could not be refreshed.',
+      });
+      component = renderScreen();
+      expect(textContent(component)).toContain('could not be refreshed');
+    });
+
+    it('disables budget actions while a budget mutation is in flight', () => {
+      presetStore({
+        budgets: [sampleEnvelope],
+        isBudgetMutating: true,
+      });
+      const component = renderScreen();
+      const add = findButton(component, 'Add budget');
+      expect(add.props.disabled).toBe(true);
+      const edit = findButton(component, 'Edit budget: Food');
+      expect(edit.props.disabled).toBe(true);
     });
   });
 });
