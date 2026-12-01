@@ -20,6 +20,18 @@ const sampleTransaction: Transaction = {
   deletedAt: null,
 };
 
+const sampleSummary = {
+  month: '2026-12',
+  currencies: [
+    {
+      currency: 'KES',
+      incomeMinor: 8500000,
+      expenseMinor: 175050,
+      netCashFlowMinor: 8324950,
+    },
+  ],
+};
+
 const makeService = () =>
   ({
     list: jest.fn().mockResolvedValue([sampleTransaction]),
@@ -27,6 +39,7 @@ const makeService = () =>
     update: jest.fn().mockResolvedValue(sampleTransaction),
     delete: jest.fn().mockResolvedValue(sampleTransaction),
     getById: jest.fn().mockResolvedValue(sampleTransaction),
+    getMonthlySummary: jest.fn().mockResolvedValue(sampleSummary),
   }) as unknown as TransactionService;
 
 const resetStore = () => {
@@ -37,6 +50,10 @@ const resetStore = () => {
     isMutating: false,
     error: null,
     refreshWarning: null,
+    summaryMonth: '2026-12',
+    summary: null,
+    summaryLoading: false,
+    summaryError: null,
   });
 };
 
@@ -209,5 +226,109 @@ describe('financeStore', () => {
     useFinanceStore.getState().clearError();
     expect(useFinanceStore.getState().error).toBeNull();
     expect(useFinanceStore.getState().refreshWarning).toBeNull();
+  });
+
+  describe('monthly summary', () => {
+    it('loadSummary fetches the selected month', async () => {
+      const service = makeService();
+      setFinanceServiceForTesting(service);
+      const summaryMock = service.getMonthlySummary as jest.Mock;
+
+      await useFinanceStore.getState().loadSummary();
+
+      expect(summaryMock).toHaveBeenCalledWith('2026-12');
+      expect(useFinanceStore.getState().summary).toEqual(sampleSummary);
+      expect(useFinanceStore.getState().summaryLoading).toBe(false);
+      expect(useFinanceStore.getState().summaryError).toBeNull();
+    });
+
+    it('setSummaryMonth loads the newly selected month', async () => {
+      const service = makeService();
+      setFinanceServiceForTesting(service);
+      const summaryMock = service.getMonthlySummary as jest.Mock;
+      summaryMock.mockResolvedValue({ ...sampleSummary, month: '2026-11' });
+
+      await useFinanceStore.getState().setSummaryMonth('2026-11');
+
+      expect(useFinanceStore.getState().summaryMonth).toBe('2026-11');
+      expect(summaryMock).toHaveBeenCalledWith('2026-11');
+      expect(useFinanceStore.getState().summary?.month).toBe('2026-11');
+    });
+
+    it('rejects invalid month strings without calling the service', async () => {
+      const service = makeService();
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().setSummaryMonth('2026-13');
+
+      expect(service.getMonthlySummary).not.toHaveBeenCalled();
+      expect(useFinanceStore.getState().summaryError).toBe('Invalid month');
+    });
+
+    it('drops stale responses when months change rapidly', async () => {
+      const resolvers: ((s: unknown) => void)[] = [];
+      const service = {
+        getMonthlySummary: jest.fn().mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              resolvers.push(resolve);
+            })
+        ),
+      } as unknown as TransactionService;
+      setFinanceServiceForTesting(service);
+
+      const first = useFinanceStore.getState().setSummaryMonth('2026-11');
+      const second = useFinanceStore.getState().setSummaryMonth('2026-10');
+
+      // Let both requests reach the service call before resolving.
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      // Resolve out of order: the newer month finishes first, then the
+      // stale older response arrives — it must not overwrite state.
+      resolvers[1]?.({ ...sampleSummary, month: '2026-10' });
+      resolvers[0]?.({ ...sampleSummary, month: '2026-11' });
+      await Promise.all([first, second]);
+
+      expect(useFinanceStore.getState().summaryMonth).toBe('2026-10');
+      expect(useFinanceStore.getState().summary?.month).toBe('2026-10');
+      expect(useFinanceStore.getState().summaryLoading).toBe(false);
+    });
+
+    it('summary failure surfaces an error and never a false zero summary', async () => {
+      const service = {
+        getMonthlySummary: jest
+          .fn()
+          .mockRejectedValue(new Error('aggregate overflow')),
+      } as unknown as TransactionService;
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().setSummaryMonth('2026-09');
+
+      expect(useFinanceStore.getState().summaryError).toBe(
+        'aggregate overflow'
+      );
+      expect(useFinanceStore.getState().summary).toBeNull();
+      expect(useFinanceStore.getState().summaryLoading).toBe(false);
+    });
+
+    it('summary failure does not disturb the transaction list', async () => {
+      const service = {
+        list: jest.fn().mockResolvedValue([sampleTransaction]),
+        getMonthlySummary: jest
+          .fn()
+          .mockRejectedValue(new Error('summary broke')),
+      } as unknown as TransactionService;
+      setFinanceServiceForTesting(service);
+
+      await useFinanceStore.getState().loadTransactions();
+      await useFinanceStore.getState().loadSummary();
+
+      expect(useFinanceStore.getState().transactions).toEqual([
+        sampleTransaction,
+      ]);
+      expect(useFinanceStore.getState().error).toBeNull();
+      expect(useFinanceStore.getState().summaryError).toBe('summary broke');
+    });
   });
 });

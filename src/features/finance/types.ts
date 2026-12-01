@@ -78,6 +78,27 @@ export interface TransactionListOptions {
 }
 
 /**
+ * Per-currency monthly aggregation. `currency: null` is the explicit
+ * UNKNOWN group — historical rows whose currency was never recorded.
+ * `netCashFlowMinor` is income minus expenses for the month; it is NOT
+ * an account balance (no opening-balance model exists yet).
+ */
+export interface CurrencyMonthlySummary {
+  currency: string | null;
+  incomeMinor: number;
+  expenseMinor: number;
+  netCashFlowMinor: number;
+}
+
+/** Monthly financial summary grouped by currency — never combined. */
+export interface MonthlyFinancialSummary {
+  /** YYYY-MM calendar month in Africa/Nairobi terms. */
+  month: string;
+  /** Deterministic order: currency code ascending, NULL (unknown) last. */
+  currencies: CurrencyMonthlySummary[];
+}
+
+/**
  * Outbox payload contract for transaction entities
  * (entity_type = 'transaction'). Versioned so Phase 3 sync can evolve
  * the shape safely. NOTE: the outbox is a sync queue, not a permanent

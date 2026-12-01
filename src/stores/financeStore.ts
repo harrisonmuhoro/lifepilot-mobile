@@ -3,6 +3,7 @@ import { getDatabase } from '../database/sqlite';
 import { TransactionRepository } from '../features/finance/transactionRepository';
 import { TransactionService } from '../features/finance/transactionService';
 import type {
+  MonthlyFinancialSummary,
   Transaction,
   TransactionListOptions,
   TransactionType,
@@ -11,6 +12,7 @@ import type {
   TransactionCreateRequest,
   TransactionUpdateRequest,
 } from '../schemas/financeSchemas';
+import { currentMonthInNairobi, isValidMonth } from '../utils/dates';
 import { logger } from '../utils/logger';
 
 const TAG = 'FinanceStore';
@@ -42,6 +44,11 @@ interface FinanceState {
   isMutating: boolean;
   error: string | null;
   refreshWarning: string | null;
+  /** Selected summary month (YYYY-MM, Africa/Nairobi calendar). */
+  summaryMonth: string;
+  summary: MonthlyFinancialSummary | null;
+  summaryLoading: boolean;
+  summaryError: string | null;
   loadTransactions: () => Promise<void>;
   setFilter: (filter: TransactionFilter) => Promise<void>;
   createTransaction: (input: TransactionCreateRequest) => Promise<Transaction>;
@@ -50,6 +57,10 @@ interface FinanceState {
     input: TransactionUpdateRequest
   ) => Promise<Transaction>;
   deleteTransaction: (id: string) => Promise<Transaction>;
+  /** (Re)loads the summary for the currently selected month. */
+  loadSummary: () => Promise<void>;
+  /** Selects a month and loads its summary; stale responses are dropped. */
+  setSummaryMonth: (month: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -58,6 +69,27 @@ const listOptions = (filter: TransactionFilter): TransactionListOptions => ({
 });
 
 export const useFinanceStore = create<FinanceState>((set, get) => {
+  // Monotonic sequence for summary loads — only the newest request may
+  // write state, so rapid month switching never shows stale figures.
+  let summarySeq = 0;
+
+  const loadSummaryFor = async (month: string) => {
+    const seq = ++summarySeq;
+    set({ summaryMonth: month, summaryLoading: true, summaryError: null });
+    try {
+      const service = await ensureService();
+      const summary = await service.getMonthlySummary(month);
+      if (seq !== summarySeq) return; // superseded by a newer selection
+      set({ summary, summaryLoading: false });
+    } catch (err) {
+      if (seq !== summarySeq) return;
+      const message =
+        err instanceof Error ? err.message : 'Failed to load summary';
+      logger.error(TAG, 'Failed to load monthly summary', err);
+      set({ summaryError: message, summaryLoading: false });
+    }
+  };
+
   const refresh = async () => {
     const service = await ensureService();
     const transactions = await service.list(listOptions(get().filter));
@@ -113,6 +145,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     isMutating: false,
     error: null,
     refreshWarning: null,
+    summaryMonth: currentMonthInNairobi(),
+    summary: null,
+    summaryLoading: false,
+    summaryError: null,
 
     loadTransactions: async () => {
       set({ isLoading: true, error: null });
@@ -142,6 +178,17 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     deleteTransaction: (id) =>
       mutate(`delete:${id}`, (service) => service.delete(id)),
 
-    clearError: () => set({ error: null, refreshWarning: null }),
+    loadSummary: () => loadSummaryFor(get().summaryMonth),
+
+    setSummaryMonth: async (month) => {
+      if (!isValidMonth(month)) {
+        set({ summaryError: 'Invalid month' });
+        return;
+      }
+      await loadSummaryFor(month);
+    },
+
+    clearError: () =>
+      set({ error: null, refreshWarning: null, summaryError: null }),
   };
 });

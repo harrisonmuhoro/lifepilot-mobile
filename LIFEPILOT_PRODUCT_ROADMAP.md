@@ -47,14 +47,14 @@ Stabilize what exists before feature expansion.
 ## Phase 2 — Financial Engine
 
 - Income and expense recording.
-- Transaction categories.
+- Transaction categories (fixed taxonomy — delivered in 2.1, covers increment 2.3).
 - Monthly financial summaries.
 - Budget envelopes.
-- Available-balance calculations.
+- ~~Available-balance calculations~~ — **blocked pending an approved opening-balance/account model**; Phase 2.4 ships net cash flow only, which is not a balance.
 - Transaction history and filtering.
 - Savings targets.
 
-**Status:** In progress — 2.1 financial data foundation merged (PR #7); 2.2 income & expense management merged (PR #8); 2.3–2.8 planned.
+**Status:** In progress — 2.1 financial data foundation merged (PR #7); 2.2 income & expense management merged (PR #8); 2.3 categories covered by 2.1; 2.4 monthly calculations in review; 2.5–2.8 planned.
 
 **Exit condition:** Financial figures are calculated from persisted transactions using correct integer minor-unit arithmetic; all screens show real data, not placeholders.
 

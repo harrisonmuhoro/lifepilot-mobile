@@ -26,6 +26,18 @@ const makeTransaction = (over: Partial<Transaction> = {}): Transaction => ({
   ...over,
 });
 
+const sampleSummary = {
+  month: '2026-12',
+  currencies: [
+    {
+      currency: 'KES',
+      incomeMinor: 8500000,
+      expenseMinor: 175050,
+      netCashFlowMinor: 8324950,
+    },
+  ],
+};
+
 const presetStore = (over: Record<string, unknown> = {}) => {
   useFinanceStore.setState({
     transactions: [],
@@ -34,11 +46,17 @@ const presetStore = (over: Record<string, unknown> = {}) => {
     isMutating: false,
     error: null,
     refreshWarning: null,
+    summaryMonth: '2026-12',
+    summary: null,
+    summaryLoading: false,
+    summaryError: null,
     loadTransactions: jest.fn().mockResolvedValue(undefined),
     setFilter: jest.fn().mockResolvedValue(undefined),
     createTransaction: jest.fn(),
     updateTransaction: jest.fn(),
     deleteTransaction: jest.fn().mockResolvedValue(makeTransaction()),
+    loadSummary: jest.fn().mockResolvedValue(undefined),
+    setSummaryMonth: jest.fn().mockResolvedValue(undefined),
     ...over,
   });
 };
@@ -239,5 +257,72 @@ describe('FinanceScreen', () => {
         String(b.props.accessibilityLabel).startsWith('expense transaction:')
       );
     expect(row.props.disabled).toBe(true);
+  });
+
+  describe('monthly summary card', () => {
+    it('renders per-currency income, expenses and net cash flow', () => {
+      presetStore({ summary: sampleSummary });
+      const component = renderScreen();
+      const json = textContent(component);
+      expect(json).toContain('December 2026');
+      expect(json).toContain('KES');
+      expect(json).toContain('Income:');
+      expect(json).toContain('Expenses:');
+      expect(json).toContain('Net cash flow:');
+      // Never labeled as a balance.
+      expect(json).not.toContain('Available Balance');
+      expect(json).not.toContain('Balance');
+    });
+
+    it('shows the empty-month state when there are no currency groups', () => {
+      presetStore({ summary: { month: '2026-12', currencies: [] } });
+      const component = renderScreen();
+      expect(textContent(component)).toContain(
+        'No transactions recorded for this month'
+      );
+    });
+
+    it('shows loading and error states for the summary', () => {
+      presetStore({ summaryLoading: true });
+      let component = renderScreen();
+      expect(textContent(component)).toContain('Loading summary');
+
+      presetStore({ summaryLoading: false, summaryError: 'aggregate broke' });
+      component = renderScreen();
+      expect(textContent(component)).toContain('aggregate broke');
+    });
+
+    it('navigates months through the store with shifted YYYY-MM values', () => {
+      const setSummaryMonth = jest.fn().mockResolvedValue(undefined);
+      presetStore({ summary: sampleSummary, setSummaryMonth });
+      const component = renderScreen();
+
+      const prev = findButton(component, 'Previous month');
+      act(() => prev.props.onPress());
+      expect(setSummaryMonth).toHaveBeenCalledWith('2026-11');
+
+      const next = findButton(component, 'Next month');
+      act(() => next.props.onPress());
+      expect(setSummaryMonth).toHaveBeenCalledWith('2027-01');
+    });
+
+    it('marks unknown currency explicitly', () => {
+      presetStore({
+        summary: {
+          month: '2026-12',
+          currencies: [
+            {
+              currency: null,
+              incomeMinor: 5000,
+              expenseMinor: 1000,
+              netCashFlowMinor: 4000,
+            },
+          ],
+        },
+      });
+      const component = renderScreen();
+      const json = textContent(component);
+      expect(json).toContain('unknown currency');
+    });
   });
 });

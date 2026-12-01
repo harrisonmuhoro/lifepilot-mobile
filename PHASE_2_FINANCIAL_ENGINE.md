@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`). Remaining increments 2.3–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) implemented on `feature/phase-2.4-financial-calculations`, PR open pending review/merge. Remaining increments 2.5–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -37,16 +37,16 @@ Build a reliable, offline-first financial management system that records income 
 
 ## 4. Proposed increments (not yet approved)
 
-| Increment | Scope                                                                                                           |
-| --------- | --------------------------------------------------------------------------------------------------------------- |
-| 2.1       | Financial data foundation: domain types, `TransactionRepository`, `TransactionService`, request schemas, outbox |
-| 2.2       | Income and expense management: record/edit/soft-delete transactions, transaction form UI                        |
-| 2.3       | Transaction categories: predefined category set + validation (custom categories deferred pending decision)      |
-| 2.4       | Balance calculations and monthly summaries: per-currency totals, month-to-date income/expense                   |
-| 2.5       | Budget envelopes: per-category monthly spending limits                                                          |
-| 2.6       | Savings targets: named goals with target amount + target date                                                   |
-| 2.7       | Financial dashboard and transaction history: real balances, filterable transaction list                         |
-| 2.8       | Financial engine verification: edge cases, migration safety, offline checklist, Phase 2 exit                    |
+| Increment | Scope                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2.1       | Financial data foundation: domain types, `TransactionRepository`, `TransactionService`, request schemas, outbox                                        |
+| 2.2       | Income and expense management: record/edit/soft-delete transactions, transaction form UI                                                               |
+| 2.3       | Transaction categories: ~~predefined category set + validation~~ — **covered by 2.1** (fixed taxonomy shipped early; user-defined categories deferred) |
+| 2.4       | Balance calculations and monthly summaries: per-currency totals, month-to-date income/expense                                                          |
+| 2.5       | Budget envelopes: per-category monthly spending limits                                                                                                 |
+| 2.6       | Savings targets: named goals with target amount + target date                                                                                          |
+| 2.7       | Financial dashboard and transaction history: real balances, filterable transaction list                                                                |
+| 2.8       | Financial engine verification: edge cases, migration safety, offline checklist, Phase 2 exit                                                           |
 
 Suggested build order note: 2.7 (dashboard) naturally lands last since it consumes 2.4–2.6; the Finance tab can show the transaction list earlier if desired.
 
@@ -98,6 +98,23 @@ User-facing income/expense management on top of the 2.1 engine. **No migration**
 - `app/(tabs)/finance.tsx` — rewritten: header + working add button, All/Income/Expenses filter chips wired to the store, real `TransactionRow` list (category, type badge, signed per-currency amount, date, description, "currency unknown" marker for NULL), pull-to-refresh, loading/error/empty states with filter-specific copy, delete confirmation via `Alert.alert`, mutation failures surfaced via alert.
 - `src/components/finance/TransactionRow.tsx` — row with income/expense icon+color distinction, accessibility labels, delete affordance, `disabled` while mutating.
 - Tests: engine suite extended on real SQLite (update field preservation, merged type/category validation, idempotent delete, UPDATE/DELETE outbox payload snapshots, rollback on outbox failure both directions); `tests/stores/financeStore.test.ts` (load/filter/create/update/delete, refresh-failure separation, mutation failure, duplicate guard, load errors); `tests/features/finance/transactionForm.test.ts` (amount/date/category helpers, payload builder); `tests/components/finance/financeScreen.test.tsx` (render, filters, navigation, delete confirm, error alert, disabled state). 264/264 total.
+
+## 8b. Phase 2.3 reconciliation — covered by Phase 2.1
+
+The fixed category taxonomy (`INCOME_CATEGORIES`/`EXPENSE_CATEGORIES`, per-type enums, discriminated-union enforcement, category filtering) shipped in 2.1 and is enforced in the 2.2 form. Product decision stands: fixed categories, no user-defined `categories` table. **No separate 2.3 implementation PR** — this section records the reconciliation only.
+
+## 8c. Phase 2.4 delivery (implemented — PR pending merge)
+
+Monthly income/expense/net-cash-flow calculations from persisted transactions. **No migration, no new tables** — pure read aggregation.
+
+- `src/utils/dates.ts` — month primitives: `isValidMonth` (YYYY-MM, real month number), `monthRange` (half-open `[YYYY-MM-01, next-month-01)` — pure calendar arithmetic, December→January safe), `shiftMonth`, `currentMonthInNairobi` (derives month from `todayInNairobi()` — Africa/Nairobi, never device timezone), `formatMonthLabel`.
+- `src/schemas/financeSchemas.ts` — `monthSchema` (`YYYY-MM` regex; malformed strings rejected, never normalized).
+- `src/features/finance/types.ts` — `CurrencyMonthlySummary` (`currency: string | null`, `incomeMinor`, `expenseMinor`, `netCashFlowMinor`) and `MonthlyFinancialSummary` (`month`, deterministic `currencies` order: code ascending, NULL/unknown last).
+- `TransactionRepository.getMonthlySummary(month)` — single SQLite `GROUP BY currency, type` with `SUM(amount_minor)` over **all** active rows in the month (`deleted_at IS NULL`, `date >= from AND date < toExclusive`). Independent of the 500-row history limit. `SUM()` (integer) never `TOTAL()` (float); per-group `Number.isSafeInteger` validation throws a domain error on unsafe aggregates; SQLite int64 overflow propagates as an error — nothing is clamped, rounded or zero-substituted. Income-only/expense-only currencies still appear (missing side = 0); net = income − expense may be negative.
+- `TransactionService.getMonthlySummary(month)` / `getCurrentMonthSummary()` — schema-validated entry points; current month resolved via Nairobi date.
+- `src/stores/financeStore.ts` — `summaryMonth`/`summary`/`summaryLoading`/`summaryError` + `loadSummary`/`setSummaryMonth`. Monotonic sequence guard drops stale responses on rapid month switching; summary failure never touches transaction-list state and never fabricates a zero summary; invalid months rejected before any query.
+- `src/components/finance/MonthlySummaryCard.tsx` + `app/(tabs)/finance.tsx` — compact summary card on the Finance tab: prev/next month navigation, per-currency income/expenses/**net cash flow** rows, explicit "unknown currency" marker for NULL, loading/error/empty states. Labeled "Net cash flow" — **never "balance"**: no opening-balance or account model exists, so available-balance claims remain out of scope (requires a separate product decision).
+- Tests: `tests/features/finance/monthlySummary.test.ts` (real SQLite: month boundaries incl. leap/year transitions, multi-currency + NULL grouping, deterministic ordering, soft-delete exclusion, edit freshness, backdated attribution, >500-row independence, safe-integer and int64-overflow rejection, service validation), `tests/utils/dates.test.ts` (month helpers), store suite (summary load/switch/stale-guard/error isolation), screen suite (summary card render, month nav, states).
 
 ## 9. Exit condition
 

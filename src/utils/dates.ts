@@ -93,6 +93,86 @@ export const addDays = (isoDate: string, n: number): string => {
   );
 };
 
+const ISO_MONTH_REGEX = /^(\d{4})-(\d{2})$/;
+
+/**
+ * Returns true when `value` is a well-formed calendar month in YYYY-MM
+ * format with a real month number (01–12). Year 0000 is accepted —
+ * proleptic calendar arithmetic stays consistent.
+ */
+export const isValidMonth = (value: string): boolean => {
+  const match = ISO_MONTH_REGEX.exec(value);
+  if (!match) return false;
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12;
+};
+
+/**
+ * Resolves a YYYY-MM month to its half-open date range:
+ * `from` = first day of the month (inclusive),
+ * `toExclusive` = first day of the following month (exclusive).
+ * Pure calendar arithmetic — December rolls into the next year.
+ */
+export const monthRange = (
+  month: string
+): { from: string; toExclusive: string } => {
+  const match = ISO_MONTH_REGEX.exec(month);
+  if (!match || !isValidMonth(month)) {
+    throw new Error(`Invalid month: ${month}`);
+  }
+  const year = Number(match[1]);
+  const monthNum = Number(match[2]);
+  const nextYear = monthNum === 12 ? year + 1 : year;
+  const nextMonth = monthNum === 12 ? 1 : monthNum + 1;
+  return {
+    from: `${month}-01`,
+    toExclusive: `${nextYear}-${pad2(nextMonth)}-01`,
+  };
+};
+
+/** Current calendar month (YYYY-MM) in Africa/Nairobi. */
+export const currentMonthInNairobi = (): string => todayInNairobi().slice(0, 7);
+
+/**
+ * Shifts a YYYY-MM month by `delta` months (negative = earlier).
+ * Pure calendar arithmetic across year boundaries.
+ */
+export const shiftMonth = (month: string, delta: number): string => {
+  const match = ISO_MONTH_REGEX.exec(month);
+  if (!match || !isValidMonth(month)) {
+    throw new Error(`Invalid month: ${month}`);
+  }
+  const total = Number(match[1]) * 12 + (Number(match[2]) - 1) + delta;
+  const year = Math.floor(total / 12);
+  const monthNum = (total % 12) + 1;
+  return `${String(year).padStart(4, '0')}-${pad2(monthNum)}`;
+};
+
+const FULL_MONTH_LABELS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** "2026-12" → "December 2026". Throws on invalid month input. */
+export const formatMonthLabel = (month: string): string => {
+  const match = ISO_MONTH_REGEX.exec(month);
+  if (!match || !isValidMonth(month)) {
+    throw new Error(`Invalid month: ${month}`);
+  }
+  const monthNum = Number(match[2]);
+  return `${FULL_MONTH_LABELS[monthNum - 1]} ${match[1]}`;
+};
+
 const MONTH_LABELS = [
   'Jan',
   'Feb',

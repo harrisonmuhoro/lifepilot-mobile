@@ -139,6 +139,14 @@ export type TransactionUpdateInput = z.infer<typeof transactionUpdateSchema>;
 export type TransactionUpdateRequest = z.input<typeof transactionUpdateSchema>;
 
 /**
+ * Calendar month selector value: YYYY-MM with a real month number.
+ * Boundary arithmetic lives in utils/dates (monthRange).
+ */
+export const monthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Month must be in YYYY-MM format');
+
+/**
  * List/filter options for transaction history. All fields optional;
  * `limit` is bounded so history queries can never be unbounded.
  */
