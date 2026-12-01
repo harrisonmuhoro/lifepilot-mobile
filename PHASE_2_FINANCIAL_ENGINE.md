@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`). Phase 2.2 (income & expense management) implemented on `feature/phase-2.2-income-expense-management`, PR open pending review/merge. Remaining increments 2.3–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`). Remaining increments 2.3–2.8 not started; each requires its own spec + approval before build, matching the Phase 1 pattern.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -85,7 +85,7 @@ Suggested build order note: 2.7 (dashboard) naturally lands last since it consum
 - **No migration** — existing `transactions` table already satisfies 2.1.
 - Tests: `tests/features/finance/transactionEngine.test.ts` (real SQLite: creation/outbox payload, retrieval, NULL currency, all filters, soft-delete exclusion, atomic rollback on outbox/write failure, PK duplicate rejection) + schema suite extended (category-type matching, transfer rejection, safe-integer bound, currency normalization, list-option bounds).
 
-## 8a. Phase 2.2 delivery (implemented — PR pending merge)
+## 8a. Phase 2.2 delivery (merged via PR #8, merge commit `44ae2c9`)
 
 User-facing income/expense management on top of the 2.1 engine. **No migration** — the `transactions` table already carries everything needed.
 
