@@ -308,14 +308,19 @@ export class TransactionRepository {
     // Keyset cursor: strictly-after the last row of the previous page.
     if (query.cursor !== undefined) {
       const parts = query.cursor.split('|');
-      if (parts.length !== 3) {
-        throw new Error('Invalid history cursor');
-      }
       const [cDate, cCreated, cId] = parts;
+      // Every segment must be present — an empty created_at or id would
+      // silently produce a wrong page instead of rejecting the cursor.
+      // created_at is intentionally not format-checked: historical rows
+      // may carry non-ISO values and must remain pageable.
       if (
+        parts.length !== 3 ||
         cDate === undefined ||
         cCreated === undefined ||
         cId === undefined ||
+        cDate === '' ||
+        cCreated === '' ||
+        cId === '' ||
         !isValidCalendarDate(cDate)
       ) {
         throw new Error('Invalid history cursor');

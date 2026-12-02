@@ -247,6 +247,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
   let breakdownSeq = 0;
   let recentSeq = 0;
   let historySeq = 0;
+  // Same guard for single-target detail loads.
+  let targetDetailSeq = 0;
 
   const loadBudgetsFor = async (month: string) => {
     const seq = ++budgetSeq;
@@ -816,12 +818,15 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     },
 
     loadTargetDetail: async (targetId) => {
+      const seq = ++targetDetailSeq;
       set({ targetDetailLoading: true, targetDetailError: null });
       try {
         const service = await ensureSavingsService();
         const progress = await service.getTargetProgress(targetId);
+        if (seq !== targetDetailSeq) return; // superseded by a newer load
         set({ targetDetail: progress, targetDetailLoading: false });
       } catch (err) {
+        if (seq !== targetDetailSeq) return;
         const message =
           err instanceof Error ? err.message : 'Failed to load target';
         logger.error(TAG, 'Failed to load savings target', err);

@@ -314,6 +314,37 @@ describe('financeStore — savings', () => {
     expect(useFinanceStore.getState().targetDetailLoading).toBe(false);
   });
 
+  it('loadTargetDetail drops stale responses when loads overlap', async () => {
+    const service = makeService();
+    setSavingsServiceForTesting(service);
+
+    const progressA: SavingsTargetProgress = {
+      ...sampleProgress,
+      target: { ...sampleTarget, id: 'target-a', name: 'A' },
+    };
+    const progressB: SavingsTargetProgress = {
+      ...sampleProgress,
+      target: { ...sampleTarget, id: 'target-b', name: 'B' },
+    };
+
+    let resolveA: (p: SavingsTargetProgress) => void = () => {};
+    const pendingA = new Promise<SavingsTargetProgress>((resolve) => {
+      resolveA = resolve;
+    });
+    (service.getTargetProgress as jest.Mock)
+      .mockImplementationOnce(() => pendingA)
+      .mockResolvedValueOnce(progressB);
+
+    const first = useFinanceStore.getState().loadTargetDetail('target-a');
+    await useFinanceStore.getState().loadTargetDetail('target-b');
+    resolveA(progressA);
+    await first;
+
+    // The slower first response must not overwrite the newer selection.
+    expect(useFinanceStore.getState().targetDetail).toEqual(progressB);
+    expect(useFinanceStore.getState().targetDetailLoading).toBe(false);
+  });
+
   it('rejects a duplicate savings mutation while one is in flight', async () => {
     let resolveCreate: (t: SavingsTarget) => void = () => {};
     const pending = new Promise<SavingsTarget>((resolve) => {
