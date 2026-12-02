@@ -1,6 +1,6 @@
 # Phase 1 — Local Planner & Task Engine Specification
 
-**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`); Phase 1.3.1 reliability hardening merged via PR #5 (`8d036fe`). Phase 1.2 covered by 1.1 tests; Phase 1.4 (recurrence/reminders) remains deferred pending behavior definitions. Phase 1 exit verification outstanding. Phase 1.3.2 reliability fixes merged via PR #6 (`7c4806a`).
+**Status:** In progress — Phase 1.1 (task engine) merged via PR #1; Phase 1.3 (Planner interface) merged via PR #4 (`b5b9840`); Phase 1.3.1 reliability hardening merged via PR #5 (`8d036fe`); Phase 1.3.2 reliability fixes merged via PR #6 (`7c4806a`). Phase 1.2 covered by 1.1 tests. Local due-date reminders and native date pickers delivered via PR #14 (`4df1c0b`). **Recurrence is explicitly deferred by product decision** — no recurrence implementation is planned for Phase 1. Phase 1 exit verification (on-device checklist) outstanding.
 **CI verification:** GitHub Actions run [`46502796001`](https://github.com/harrisonmuhoro/lifepilot-mobile/actions/runs/46502796001) on the merge commit completed with all steps successful — install, TypeScript, ESLint, Prettier, Jest (134 tests). Independently confirmed via `gh run view`.
 **Depends on:** Phase 0 complete (foundation hardened, quality gates green)
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1
@@ -47,12 +47,20 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 - `useNairobiToday` hook: reactive Nairobi date via interval + `AppState` foreground check; Planner refetches when the calendar day rolls over.
 - `plannerStore` separates a persisted mutation from a subsequent list-refresh failure (no false "action failed", no duplicate-create risk on retry) and logs mutation failures with operation context.
 
+**Delivered post-1.3.2** (merged via PR #14, merge commit `4df1c0b`):
+
+- **Local task reminders** — `src/services/notifications/taskReminders.ts` schedules an on-device `expo-notifications` alert at 09:00 device-local on each pending task's due date. `plannerStore` reconciles scheduled notifications against the persisted task list on dashboard/planner loads and after every task mutation (reschedule on due-date change, cancel on complete/delete). Permission is requested once; denial disables reminders without breaking task workflows. Channel creation failure (Expo Go native NPE) degrades gracefully to the default channel. Reminder firing itself is **not yet verified on a physical device** — automated tests cover the scheduling/diff logic only.
+- **Native date pickers** — `src/components/forms/DateField.tsx` wraps `@react-native-community/datetimepicker`; applied to task due date and all finance date fields. Manual `YYYY-MM-DD` typing removed.
+- **Dashboard real data** — Home tab metrics (today's focus, per-currency net cash flow, productivity) and agenda derive from persisted records; "Add Priority" opens the task form.
+- **Adaptive layouts** — responsive metric cards, bottom safe-area edge, keyboard avoidance on auth screens.
+
 **Remaining gaps:**
 
 - Schema lacks: time-of-day, recurrence fields, habit linkage. `due_date` is date-only `YYYY-MM-DD`.
-- Recurrence and reminders deferred to Phase 1.4 pending explicit behavior definitions.
+- Recurrence: **deferred by explicit product decision** (see §3.1 and §5) — not an oversight; no Phase 1 increment will implement it.
+- Reminders cover local notifications only; email/SMS reminders require the Phase 3 backend and are out of scope.
 - No habit model at all (habits are named in the pillar but have no schema; deferred to Phase 6).
-- Phase 1 exit verification (incl. on-device offline check) outstanding.
+- Phase 1 exit verification (incl. on-device offline + notification checks) outstanding — see §4.
 
 ## 3. Scope
 
@@ -63,7 +71,7 @@ Historical migrations are immutable; all changes go in a new numbered migration.
 Schema additions are delivered **per increment**:
 
 - **Phase 1.1 (done):** `completed_at TEXT NULL` — timestamp of completion (enables streaks/completion-rate analytics later). Delivered via migration `004_task_completion_metadata`.
-- **Phase 1.4 (deferred):** recurrence. **Approved decision:** no recurrence columns in Phase 1.1. Recurrence (`recurrence_rule`/`recurrence` + interval) and `reminder_at` are deferred until occurrence-history and reminder behavior are explicitly defined. Do not add them speculatively — a second migration can add them later without cost.
+- **Phase 1.4 — recurrence (deferred by decision):** **Approved decision (final): recurring tasks are deferred to a later phase.** No recurrence columns (`recurrence_rule`/interval), occurrence generation, completion history, or recurrence UI will be added in Phase 1. A future phase may add them via a new migration without cost to current data. Local reminders were delivered separately via PR #14 and are **not** part of this deferral.
 - **Out of scope for all of Phase 1:** time-of-day columns — revisit in Phase 5 (time allocation).
 
 Keep `due_date` as `YYYY-MM-DD`.
@@ -132,20 +140,22 @@ Audit finding (post-merge review): the scoped criterion — _create/edit/complet
 - [x] No fake/placeholder data on Planner; per-filter empty states implemented.
 - [ ] README roadmap checkbox updated (deferred to Phase 1 exit — Phase 1.4 pending).
 
-### Phase 1.4 — Recurrence & reminders (deferred pending behavior definitions)
+### Phase 1.4 — Recurrence (deferred by product decision; reminders delivered via PR #14)
 
-- [ ] Recurrence occurrence-history model defined and documented before implementation.
-- [ ] Reminder behavior defined before `reminder_at`/notification scheduling is added.
+- [x] **Decision recorded:** recurring tasks deferred to a later phase — no occurrence-history model, no recurrence schema, no recurrence UI in Phase 1.
+- [x] Local reminders delivered via PR #14 — scheduling/reconciliation logic covered by `tests/services/taskReminders.test.ts` (10 tests).
+- [ ] Reminder firing and permission-denied behavior verified on a physical device (acceptance checklist, §4 phase-level).
 
 ### Phase-level (all increments)
 
-- [ ] `typecheck`, `lint`, `format:check`, `test:ci` pass on every PR.
+- [ ] `typecheck`, `lint`, `format:check`, `test:ci` pass on every PR — green on PRs #1–#6, #14 and the merged `main`.
+- [ ] On-device acceptance: create/edit/complete/reopen/soft-delete tasks, reminder fires at 09:00 on due date, permission-denied path, persistence across restart, airplane-mode operations — **not yet performed; required before Phase 1 closure.**
 
 ## 5. Out of Scope
 
 - Server sync of tasks — Phase 3.
-- Recurring tasks — Phase 1.4, deferred until occurrence-history behavior is defined and explicitly approved.
-- Reminders and notifications — Phase 1.4, deferred until reminder behavior is defined and explicitly approved. No `reminder_at` column, scheduling logic, or notification dependencies in Phase 1.1–1.3.
+- Recurring tasks — deferred to a later phase by explicit product decision (no Phase 1 increment).
+- Email/SMS reminders — require the Phase 3 backend; local on-device notifications are the Phase 1 delivery (PR #14).
 - Habits — Phase 6, deferred (§3.5).
 - Goals integration — Phase 4.
 - Time-of-day scheduling — Phase 5.

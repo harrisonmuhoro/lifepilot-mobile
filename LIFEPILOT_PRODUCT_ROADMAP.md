@@ -30,13 +30,14 @@ Stabilize what exists before feature expansion.
 - Task creation, editing, completion, deletion.
 - Priority, status, due dates, filtering.
 - Today / Upcoming / All / Completed views.
-- Recurring tasks and reminders (deferred to Phase 1.4, after occurrence-history and reminder behavior are explicitly defined).
+- Local due-date reminders via on-device notifications (delivered post-1.3.2 — see Phase 1 spec).
+- Recurring tasks — **explicitly deferred** by product decision; no recurrence columns, occurrence generation, or completion history in Phase 1.
 - Local SQLite repository and validation.
 - Fully offline operation.
 
-**Status:** In progress — 1.1 task engine merged (PR #1); 1.2 covered by 1.1 tests; 1.3 Planner interface merged (PR #4); 1.3.1 reliability hardening merged (PR #5); 1.3.2 reliability fixes merged (PR #6); remaining: 1.4 recurrence/reminders (gated on behavior definitions) and exit verification.
+**Status:** In progress — 1.1 task engine merged (PR #1); 1.2 covered by 1.1 tests; 1.3 Planner interface merged (PR #4); 1.3.1 reliability hardening merged (PR #5); 1.3.2 reliability fixes merged (PR #6); local task reminders + native date pickers delivered via PR #14; recurrence explicitly deferred (decision recorded in Phase 1 spec); remaining: on-device exit verification.
 
-**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows (covered by 1.1 service-layer tests — no separate build) → 1.3 Planner interface → 1.3.1/1.3.2 reliability hardening → 1.4 recurrence/reminders (after behavior definitions and explicit scope approval) → exit verification. Habits and goals are outside Phase 1.
+**Implementation increments:** 1.1 task data foundation (migration 004, domain types, repository, validation, atomic outbox) → 1.2 task workflows (covered by 1.1 service-layer tests — no separate build) → 1.3 Planner interface → 1.3.1/1.3.2 reliability hardening → reminders/date-picker UX via PR #14 → recurrence **deferred by decision** (no increment scheduled) → exit verification. Habits and goals are outside Phase 1.
 
 **Exit condition:** A user can manage daily responsibilities without internet access.
 
@@ -54,7 +55,7 @@ Stabilize what exists before feature expansion.
 - Transaction history and filtering.
 - Savings targets.
 
-**Status:** In progress — 2.1 financial data foundation merged (PR #7); 2.2 income & expense management merged (PR #8); 2.3 categories covered by 2.1; 2.4 monthly calculations merged (PR #9); 2.5 budget envelopes merged (PR #10); 2.6 savings targets merged (PR #11); 2.7 finance dashboard & transaction history merged (PR #12); 2.8 verification & hardening implemented — PR open, pending merge.
+**Status:** In progress — 2.1 financial data foundation merged (PR #7); 2.2 income & expense management merged (PR #8); 2.3 categories covered by 2.1; 2.4 monthly calculations merged (PR #9); 2.5 budget envelopes merged (PR #10); 2.6 savings targets merged (PR #11); 2.7 finance dashboard & transaction history merged (PR #12); 2.8 verification & hardening merged (PR #13).
 
 **Exit condition:** Financial figures are calculated from persisted transactions using correct integer minor-unit arithmetic; all screens show real data, not placeholders.
 

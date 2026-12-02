@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`); Phase 2.6 (savings targets) merged via PR #11 (`a96e8d1`); Phase 2.7 (finance dashboard & transaction history) merged via PR #12 (`713c48e`); Phase 2.8 (verification & hardening) implemented on `feature/phase-2.8-financial-engine-hardening` — pending PR review/merge.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`); Phase 2.6 (savings targets) merged via PR #11 (`a96e8d1`); Phase 2.7 (finance dashboard & transaction history) merged via PR #12 (`713c48e`); Phase 2.8 (verification & hardening) merged via PR #13 (`75acc68`).
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -159,7 +159,7 @@ Finance overview hardening + dedicated transaction history. **No new migration**
 - Tests: `tests/features/finance/transactionHistory.test.ts` (25 real-SQLite tests — filters, NULL currency, date presets resolved in Nairobi time, invalid ranges rejected pre-query, case-insensitive + wildcard-safe search, soft-delete exclusion, cursor pagination with no dup/omission across >page-limit datasets, malformed cursor rejection, breakdown grouping/shares/unknown-currency/empty/invalid month), `tests/stores/financeStore.test.ts` (+13 — recent/breakdown loading, isolation, filter merge + category reconcile, cursor append, end-of-results no-op, stale-response drop, error retention, mutation refresh), `tests/components/finance/financeScreen.test.tsx` (updated for the recent section + breakdown card + View-all navigation) and `tests/components/finance/transactionHistoryScreen.test.tsx` (10 render tests — states, filters, custom-range validation, pagination, edit/delete).
 - Deferred (per spec): account balances/opening balances, transfers, currency conversion, forecasting, recurring transactions, M-Pesa/bank integrations, sync worker, user-defined categories, new primary tabs, external analytics.
 
-## 8g. Phase 2.8 delivery — verification & hardening (branch `feature/phase-2.8-financial-engine-hardening`)
+## 8g. Phase 2.8 delivery — verification & hardening (merged via PR #13, `75acc68`)
 
 Hardening gate only — no new financial features, no schema change. **No migration was necessary**: the audit found no schema defect; migrations 001–006 were verified instead (see below).
 

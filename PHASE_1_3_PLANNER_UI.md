@@ -1,6 +1,6 @@
 # Phase 1.3 — Planner Interface Implementation Specification
 
-**Status:** Proposed — pending approval before implementation.
+**Status:** Delivered — merged via PR #4 (`b5b9840`); hardened via PRs #5 and #6. This document is retained as the increment's historical spec; current Phase 1 status lives in `PHASE_1_PLANNER_ENGINE.md`.
 **Depends on:** Phase 1.1 merged (PR #1) — `TaskService`/`TaskRepository`/migration 004 on `main`.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 1, increment 1.3.
 **Parent spec:** `PHASE_1_PLANNER_ENGINE.md` §3.3–3.4, §4 (Phase 1.3 criteria).
