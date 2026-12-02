@@ -214,3 +214,26 @@ export const formatDueDate = (
   const todayYear = Number(ISO_DATE_REGEX.exec(today)?.[1]);
   return year === todayYear ? `${month} ${day}` : `${month} ${day}, ${year}`;
 };
+
+/**
+ * Returns the Africa/Nairobi calendar date (YYYY-MM-DD) of an ISO-8601
+ * timestamp. Used to determine whether a task was completed "today".
+ */
+export const nairobiDateOf = (isoTimestamp: string): string | null => {
+  const ms = Date.parse(isoTimestamp);
+  if (Number.isNaN(ms)) return null;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: NAIROBI_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(ms));
+
+  const get = (type: string): string =>
+    parts.find((p) => p.type === type)?.value ?? '';
+  return toIsoDate(
+    Number(get('year')),
+    Number(get('month')),
+    Number(get('day'))
+  );
+};

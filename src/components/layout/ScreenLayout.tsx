@@ -27,7 +27,7 @@ export const ScreenLayout: React.FC<ScreenLayoutProps> = ({
   contentContainerStyle,
   refreshing = false,
   onRefresh,
-  edges = ['top', 'left', 'right'],
+  edges = ['top', 'left', 'right', 'bottom'],
 }) => {
   const { colors, isDark } = useTheme();
 

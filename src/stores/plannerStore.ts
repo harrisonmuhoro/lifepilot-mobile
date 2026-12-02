@@ -13,6 +13,7 @@ import type {
 } from '../schemas/taskSchemas';
 import { todayInNairobi } from '../utils/dates';
 import { logger } from '../utils/logger';
+import { reconcileTaskReminders } from '../services/notifications/taskReminders';
 
 const TAG = 'PlannerStore';
 
@@ -38,7 +39,14 @@ interface PlannerState {
   isLoading: boolean;
   isMutating: boolean;
   error: string | null;
+  /** All non-archived tasks for the Home dashboard snapshot. */
+  dashboardTasks: Task[];
+  dashboardLoading: boolean;
+  dashboardError: string | null;
   loadTasks: () => Promise<void>;
+  /** Loads every non-archived task for the dashboard and reconciles
+   *  local due-date reminders against the persisted task list. */
+  loadDashboard: () => Promise<void>;
   setView: (view: TaskListView) => Promise<void>;
   createTask: (input: TaskCreateRequest) => Promise<Task>;
   updateTask: (id: string, input: TaskUpdateRequest) => Promise<Task>;
@@ -89,6 +97,10 @@ export const usePlannerStore = create<PlannerState>((set, get) => {
           error: 'Saved, but the task list could not be refreshed.',
         });
       }
+      // Keep the dashboard snapshot and scheduled reminders in sync.
+      // Best-effort: failures are logged inside loadDashboard and must
+      // never fail the mutation that already persisted.
+      void get().loadDashboard();
       return result;
     } finally {
       set({ isMutating: false });
@@ -101,6 +113,9 @@ export const usePlannerStore = create<PlannerState>((set, get) => {
     isLoading: false,
     isMutating: false,
     error: null,
+    dashboardTasks: [],
+    dashboardLoading: false,
+    dashboardError: null,
 
     loadTasks: async () => {
       set({ isLoading: true, error: null });
@@ -113,6 +128,27 @@ export const usePlannerStore = create<PlannerState>((set, get) => {
         set({ error: message });
       } finally {
         set({ isLoading: false });
+      }
+    },
+
+    loadDashboard: async () => {
+      set({ dashboardLoading: true, dashboardError: null });
+      try {
+        const service = await ensureService();
+        const all = await service.list({
+          view: 'all',
+          today: todayInNairobi(),
+        });
+        set({ dashboardTasks: all, dashboardError: null });
+        // Reminder sync is best-effort and internally non-throwing.
+        void reconcileTaskReminders(all);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to load dashboard';
+        logger.error(TAG, 'Failed to load dashboard tasks', err);
+        set({ dashboardError: message });
+      } finally {
+        set({ dashboardLoading: false });
       }
     },
 
