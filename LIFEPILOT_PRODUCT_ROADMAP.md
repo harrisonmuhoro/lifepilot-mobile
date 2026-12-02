@@ -73,7 +73,11 @@ Stabilize what exists before feature expansion.
 - Conflict detection and resolution.
 - Tombstones and incremental pull.
 
+**Status:** Audit complete — reconciliation & readiness report in [`PHASE_3_SYNC_ENGINE.md`](./PHASE_3_SYNC_ENGINE.md); awaiting product-owner decisions D1–D8 before implementation spec.
+
 **Exit condition:** Offline changes synchronize reliably without data loss or duplicate financial records.
+
+**Spec:** [`PHASE_3_SYNC_VISION.md`](./PHASE_3_SYNC_VISION.md) (vision) · [`PHASE_3_SYNC_ENGINE.md`](./PHASE_3_SYNC_ENGINE.md) (reconciliation audit)
 
 ---
 
