@@ -55,6 +55,7 @@ export default function PlannerScreen() {
     isMutating,
     error,
     loadTasks,
+    loadDashboard,
     setView,
     completeTask,
     reopenTask,
@@ -67,10 +68,12 @@ export default function PlannerScreen() {
   const today = useNairobiToday();
 
   // Reload whenever the tab regains focus (e.g. returning from task-form).
+  // loadDashboard also reconciles scheduled due-date reminders.
   useFocusEffect(
     useCallback(() => {
       void loadTasks();
-    }, [loadTasks])
+      void loadDashboard();
+    }, [loadTasks, loadDashboard])
   );
 
   // When the Nairobi date rolls over while the screen stays mounted,
@@ -80,7 +83,8 @@ export default function PlannerScreen() {
     if (lastLoadedToday.current === today) return;
     lastLoadedToday.current = today;
     void loadTasks();
-  }, [today, loadTasks]);
+    void loadDashboard();
+  }, [today, loadTasks, loadDashboard]);
 
   const openCreate = () => router.push('/task-form');
   const openEdit = (id: string) =>

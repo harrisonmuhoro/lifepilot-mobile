@@ -1,5 +1,11 @@
-import { useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import { useCallback, useState } from 'react';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Compass,
   CheckCircle2,
@@ -12,30 +18,140 @@ import { Text } from '../../src/components/common/Text';
 import { Card } from '../../src/components/common/Card';
 import { Badge } from '../../src/components/common/Badge';
 import { EmptyState } from '../../src/components/common/EmptyState';
+import { ErrorState } from '../../src/components/common/ErrorState';
+import { LoadingState } from '../../src/components/common/LoadingState';
 import { Section } from '../../src/components/layout/Section';
+import { TaskRow } from '../../src/components/planner/TaskRow';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useDatabase } from '../../src/hooks/useDatabase';
+import { useNairobiToday } from '../../src/hooks/useNairobiToday';
 import { useAuthStore } from '../../src/stores/authStore';
+import { usePlannerStore } from '../../src/stores/plannerStore';
+import { getDatabase } from '../../src/database/sqlite';
+import { TransactionRepository } from '../../src/features/finance/transactionRepository';
+import { TransactionService } from '../../src/features/finance/transactionService';
+import type { MonthlyFinancialSummary } from '../../src/features/finance/types';
+import {
+  currentMonthInNairobi,
+  formatMonthLabel,
+  nairobiDateOf,
+} from '../../src/utils/dates';
 import { formatMinorUnits } from '../../src/schemas/financeSchemas';
+import { logger } from '../../src/utils/logger';
+
+const TAG = 'Dashboard';
+const currencyLabel = (currency: string | null): string => currency ?? '???';
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const { colors, spacing } = useTheme();
   const { isInitialized, currentVersion } = useDatabase();
   const user = useAuthStore((state) => state.user);
+  const today = useNairobiToday();
+  const { width: screenWidth } = useWindowDimensions();
+  // Metric cards scale with screen width: ~2.3 cards peek on phones,
+  // capped so tablets don't get oversized tiles.
+  const metricCardWidth = Math.round(
+    Math.min(220, Math.max(150, screenWidth * 0.42))
+  );
   const [refreshing, setRefreshing] = useState(false);
+
+  const {
+    dashboardTasks,
+    dashboardLoading,
+    dashboardError,
+    loadDashboard,
+    completeTask,
+    reopenTask,
+  } = usePlannerStore();
+
+  const [monthSummary, setMonthSummary] =
+    useState<MonthlyFinancialSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  const loadFinanceSummary = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const db = await getDatabase();
+      const service = new TransactionService(new TransactionRepository(db));
+      const summary = await service.getMonthlySummary(currentMonthInNairobi());
+      setMonthSummary(summary);
+    } catch (err) {
+      logger.error(TAG, 'Failed to load monthly summary', err);
+      setSummaryError(
+        err instanceof Error ? err.message : 'Failed to load summary'
+      );
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+
+  // Reload real data whenever the tab regains focus (e.g. returning from
+  // a form). Task mutations also refresh this slice via the store.
+  useFocusEffect(
+    useCallback(() => {
+      void loadDashboard();
+      void loadFinanceSummary();
+    }, [loadDashboard, loadFinanceSummary])
+  );
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
-    }, 600);
+    await Promise.allSettled([loadDashboard(), loadFinanceSummary()]);
+    setRefreshing(false);
   };
+
+  // --- Derived task stats (all dates are Nairobi calendar dates) ---
+  const isOpen = (status: string) =>
+    status !== 'completed' && status !== 'archived';
+  const dueTodayAll = dashboardTasks.filter((t) => t.dueDate === today);
+  const doneToday = dueTodayAll.filter((t) => t.status === 'completed');
+  const openDue = dashboardTasks.filter(
+    (t) => isOpen(t.status) && t.dueDate !== null && t.dueDate <= today
+  );
+  const overdue = openDue.filter((t) => t.dueDate! < today);
+  const dueOrBefore = dashboardTasks.filter(
+    (t) => t.dueDate !== null && t.dueDate <= today
+  );
+  const clearedDueOrBefore = dueOrBefore.filter(
+    (t) => t.status === 'completed'
+  );
+  const completedTodayCount = dashboardTasks.filter(
+    (t) =>
+      t.status === 'completed' &&
+      t.completedAt !== null &&
+      nairobiDateOf(t.completedAt) === today
+  ).length;
+
+  const productivityPct =
+    dueOrBefore.length === 0
+      ? null
+      : Math.round((clearedDueOrBefore.length / dueOrBefore.length) * 100);
+
+  // Pending tasks due today or earlier, most urgent first (repo order:
+  // due_date ASC, created_at ASC — overdue already sorts first).
+  const agenda = openDue.slice(0, 5);
+
+  const focusLabel =
+    dueTodayAll.length === 0
+      ? 'No tasks due today'
+      : `${doneToday.length} / ${dueTodayAll.length} cleared`;
+  const focusHint =
+    overdue.length > 0
+      ? `${overdue.length} overdue`
+      : dueTodayAll.length > 0 && doneToday.length === dueTodayAll.length
+        ? 'All tasks cleared for today'
+        : 'tasks due today';
 
   const formattedDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
   });
+
+  const monthLabel = formatMonthLabel(currentMonthInNairobi());
 
   return (
     <ScreenLayout
@@ -55,11 +171,11 @@ export default function DashboardScreen() {
           },
         ]}
       >
-        <View>
+        <View style={{ flex: 1, marginRight: spacing.sm }}>
           <Text variant="caption" color="secondary">
             {formattedDate}
           </Text>
-          <Text variant="h1" weight="bold">
+          <Text variant="h1" weight="bold" numberOfLines={1}>
             {user ? `Hello, ${user.name}` : 'Welcome, Pilot'}
           </Text>
         </View>
@@ -71,100 +187,209 @@ export default function DashboardScreen() {
         />
       </View>
 
-      {/* Snapshot Cards */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: spacing.lg,
-          paddingBottom: spacing.md,
-          gap: spacing.md,
-        }}
-      >
-        {/* Planner Snapshot */}
-        <Card variant="elevated" style={styles.metricCard}>
-          <View style={styles.metricHeader}>
-            <Text variant="bodySm" color="secondary">
-              {"Today's Focus"}
-            </Text>
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.surfaceSubtle },
-              ]}
-            >
-              <CheckCircle2 size={16} color={colors.primary} />
-            </View>
-          </View>
-          <Text
-            variant="h2"
-            weight="bold"
-            style={{ marginVertical: spacing.xs }}
+      {dashboardError ? (
+        <ErrorState
+          title="Couldn't load your tasks"
+          message={dashboardError}
+          onRetry={() => void loadDashboard()}
+        />
+      ) : dashboardLoading && dashboardTasks.length === 0 ? (
+        <LoadingState message="Loading your day..." />
+      ) : (
+        <>
+          {/* Snapshot Cards */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: spacing.lg,
+              paddingBottom: spacing.md,
+              gap: spacing.md,
+            }}
           >
-            0 / 0
-          </Text>
-          <Text variant="caption" color="muted">
-            All tasks cleared for today
-          </Text>
-        </Card>
-
-        {/* Finance Snapshot */}
-        <Card variant="elevated" style={styles.metricCard}>
-          <View style={styles.metricHeader}>
-            <Text variant="bodySm" color="secondary">
-              Net Balance
-            </Text>
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.successSubtle },
-              ]}
+            {/* Planner Snapshot */}
+            <Card
+              variant="elevated"
+              style={[styles.metricCard, { width: metricCardWidth }]}
             >
-              <ArrowUpRight size={16} color={colors.success} />
-            </View>
-          </View>
-          <Text
-            variant="h2"
-            weight="bold"
-            color="success"
-            style={{ marginVertical: spacing.xs }}
-          >
-            {formatMinorUnits(0, 'KES')}
-          </Text>
-          <Text variant="caption" color="muted">
-            Ready for initial transaction
-          </Text>
-        </Card>
+              <View style={styles.metricHeader}>
+                <Text variant="bodySm" color="secondary">
+                  {"Today's Focus"}
+                </Text>
+                <View
+                  style={[
+                    styles.iconBadge,
+                    { backgroundColor: colors.surfaceSubtle },
+                  ]}
+                >
+                  <CheckCircle2 size={16} color={colors.primary} />
+                </View>
+              </View>
+              <Text
+                variant="h2"
+                weight="bold"
+                style={{ marginVertical: spacing.xs }}
+              >
+                {focusLabel}
+              </Text>
+              <Text variant="caption" color="muted">
+                {focusHint}
+              </Text>
+            </Card>
 
-        {/* Productivity Score */}
-        <Card variant="elevated" style={styles.metricCard}>
-          <View style={styles.metricHeader}>
-            <Text variant="bodySm" color="secondary">
-              Productivity
-            </Text>
-            <View
-              style={[
-                styles.iconBadge,
-                { backgroundColor: colors.surfaceSubtle },
-              ]}
+            {/* Finance Snapshot — per-currency net cash flow, never combined */}
+            <Card
+              variant="elevated"
+              style={[styles.metricCard, { width: metricCardWidth }]}
             >
-              <TrendingUp size={16} color={colors.primary} />
-            </View>
-          </View>
-          <Text
-            variant="h2"
-            weight="bold"
-            style={{ marginVertical: spacing.xs }}
-          >
-            100%
-          </Text>
-          <Text variant="caption" color="muted">
-            Foundation operational
-          </Text>
-        </Card>
-      </ScrollView>
+              <View style={styles.metricHeader}>
+                <Text variant="bodySm" color="secondary">
+                  Net cash flow
+                </Text>
+                <View
+                  style={[
+                    styles.iconBadge,
+                    { backgroundColor: colors.successSubtle },
+                  ]}
+                >
+                  <ArrowUpRight size={16} color={colors.success} />
+                </View>
+              </View>
+              {summaryLoading && !monthSummary ? (
+                <Text
+                  variant="caption"
+                  color="muted"
+                  style={{ marginVertical: spacing.xs }}
+                >
+                  Loading…
+                </Text>
+              ) : summaryError ? (
+                <Text
+                  variant="caption"
+                  color="danger"
+                  style={{ marginVertical: spacing.xs }}
+                >
+                  {summaryError}
+                </Text>
+              ) : !monthSummary || monthSummary.currencies.length === 0 ? (
+                <Text
+                  variant="caption"
+                  color="muted"
+                  style={{ marginVertical: spacing.xs }}
+                >
+                  No transactions this month
+                </Text>
+              ) : (
+                <View style={{ marginVertical: spacing.xs, gap: 2 }}>
+                  {monthSummary.currencies.map((group) => {
+                    const netColor =
+                      group.netCashFlowMinor > 0
+                        ? colors.success
+                        : group.netCashFlowMinor < 0
+                          ? colors.danger
+                          : colors.textSecondary;
+                    return (
+                      <Text
+                        key={group.currency ?? 'unknown'}
+                        variant="bodySm"
+                        weight="semiBold"
+                        style={{ color: netColor }}
+                        numberOfLines={1}
+                      >
+                        {formatMinorUnits(
+                          group.netCashFlowMinor,
+                          currencyLabel(group.currency)
+                        )}
+                      </Text>
+                    );
+                  })}
+                </View>
+              )}
+              <Text variant="caption" color="muted">
+                {monthLabel} · per currency
+              </Text>
+            </Card>
 
-      {/* System Status Section */}
+            {/* Productivity Snapshot */}
+            <Card
+              variant="elevated"
+              style={[styles.metricCard, { width: metricCardWidth }]}
+            >
+              <View style={styles.metricHeader}>
+                <Text variant="bodySm" color="secondary">
+                  Productivity
+                </Text>
+                <View
+                  style={[
+                    styles.iconBadge,
+                    { backgroundColor: colors.surfaceSubtle },
+                  ]}
+                >
+                  <TrendingUp size={16} color={colors.primary} />
+                </View>
+              </View>
+              <Text
+                variant="h2"
+                weight="bold"
+                style={{ marginVertical: spacing.xs }}
+              >
+                {productivityPct === null ? '—' : `${productivityPct}%`}
+              </Text>
+              <Text variant="caption" color="muted">
+                {dueOrBefore.length === 0
+                  ? 'No tasks due yet'
+                  : `${clearedDueOrBefore.length} of ${dueOrBefore.length} due tasks complete · ${completedTodayCount} done today`}
+              </Text>
+            </Card>
+          </ScrollView>
+
+          {/* Today's Agenda */}
+          <Section
+            title="Today's Agenda"
+            actionText="View Planner"
+            onAction={() => router.push('/planner')}
+          >
+            <Card variant="default" padding="none">
+              {agenda.length === 0 ? (
+                <View style={{ padding: spacing.lg }}>
+                  <EmptyState
+                    icon={<CheckCircle2 size={28} color={colors.primary} />}
+                    title="Ready for Planning"
+                    description={
+                      overdue.length > 0
+                        ? 'No tasks due today — but you have overdue items waiting.'
+                        : 'No tasks scheduled yet. Start by establishing your daily priorities.'
+                    }
+                    actionTitle="Add Priority"
+                    onAction={() => router.push('/task-form')}
+                  />
+                </View>
+              ) : (
+                <View>
+                  {agenda.map((task) => (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      today={today}
+                      disabled={false}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/task-form',
+                          params: { id: task.id },
+                        })
+                      }
+                      onComplete={(t) => void completeTask(t.id)}
+                      onReopen={(t) => void reopenTask(t.id)}
+                    />
+                  ))}
+                </View>
+              )}
+            </Card>
+          </Section>
+        </>
+      )}
+
+      {/* System Architecture */}
       <Section title="System Architecture">
         <Card variant="subtle" padding="md">
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -183,23 +408,6 @@ export default function DashboardScreen() {
               </Text>
             </View>
           </View>
-        </Card>
-      </Section>
-
-      {/* Today's Agenda Section */}
-      <Section
-        title="Today's Agenda"
-        actionText="View Planner"
-        onAction={() => {}}
-      >
-        <Card variant="default">
-          <EmptyState
-            icon={<CheckCircle2 size={28} color={colors.primary} />}
-            title="Ready for Planning"
-            description="No tasks scheduled yet. Start by establishing your daily priorities."
-            actionTitle="Add Priority"
-            onAction={() => {}}
-          />
         </Card>
       </Section>
     </ScreenLayout>

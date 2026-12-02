@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenLayout } from '../src/components/layout/ScreenLayout';
 import { Header } from '../src/components/layout/Header';
 import { FormInput } from '../src/components/forms/FormInput';
+import { DateField } from '../src/components/forms/DateField';
 import { Button } from '../src/components/common/Button';
 import { Text } from '../src/components/common/Text';
 import { LoadingState } from '../src/components/common/LoadingState';
@@ -339,12 +340,10 @@ export default function TransactionFormScreen() {
             </TouchableOpacity>
           </View>
           {dateChoice === 'custom' && (
-            <FormInput
-              placeholder="YYYY-MM-DD"
+            <DateField
               value={customDate}
-              onChangeText={setCustomDate}
-              autoCapitalize="none"
-              keyboardType="numbers-and-punctuation"
+              onChange={setCustomDate}
+              placeholder="Select date"
               hint="e.g. 2026-12-01"
               containerStyle={{ marginTop: spacing.sm }}
             />
