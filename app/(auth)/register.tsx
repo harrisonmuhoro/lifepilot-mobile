@@ -3,7 +3,15 @@ import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Mail, Lock, User, Compass, PlayCircle } from 'lucide-react-native';
+import {
+  Mail,
+  Lock,
+  User,
+  Compass,
+  PlayCircle,
+  Eye,
+  EyeOff,
+} from 'lucide-react-native';
 import { ScreenLayout } from '../../src/components/layout/ScreenLayout';
 import { Text } from '../../src/components/common/Text';
 import { Button } from '../../src/components/common/Button';
@@ -25,6 +33,9 @@ export default function RegisterScreen() {
   const login = useAuthStore((state) => state.login);
   const enterDemoMode = useAuthStore((state) => state.enterDemoMode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirmation, setShowPasswordConfirmation] =
+    useState(false);
 
   const {
     control,
@@ -171,12 +182,28 @@ export default function RegisterScreen() {
             <FormInput
               label="Password"
               placeholder="At least 8 characters"
-              secureTextEntry
+              secureTextEntry={!showPassword}
               value={value}
               onBlur={onBlur}
               onChangeText={onChange}
               error={errors.password?.message}
               leftIcon={<Lock size={18} color={colors.textMuted} />}
+              rightIcon={
+                <TouchableOpacity
+                  onPress={() => setShowPassword((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPassword ? 'Hide password' : 'Show password'
+                  }
+                  hitSlop={8}
+                >
+                  {showPassword ? (
+                    <EyeOff size={18} color={colors.textMuted} />
+                  ) : (
+                    <Eye size={18} color={colors.textMuted} />
+                  )}
+                </TouchableOpacity>
+              }
             />
           )}
         />
@@ -188,12 +215,28 @@ export default function RegisterScreen() {
             <FormInput
               label="Confirm Password"
               placeholder="Repeat password"
-              secureTextEntry
+              secureTextEntry={!showPasswordConfirmation}
               value={value}
               onBlur={onBlur}
               onChangeText={onChange}
               error={errors.passwordConfirmation?.message}
               leftIcon={<Lock size={18} color={colors.textMuted} />}
+              rightIcon={
+                <TouchableOpacity
+                  onPress={() => setShowPasswordConfirmation((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPasswordConfirmation ? 'Hide password' : 'Show password'
+                  }
+                  hitSlop={8}
+                >
+                  {showPasswordConfirmation ? (
+                    <EyeOff size={18} color={colors.textMuted} />
+                  ) : (
+                    <Eye size={18} color={colors.textMuted} />
+                  )}
+                </TouchableOpacity>
+              }
             />
           )}
         />

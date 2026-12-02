@@ -11,6 +11,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenLayout } from '../src/components/layout/ScreenLayout';
 import { Header } from '../src/components/layout/Header';
 import { FormInput } from '../src/components/forms/FormInput';
+import { DateField } from '../src/components/forms/DateField';
 import { Button } from '../src/components/common/Button';
 import { Text } from '../src/components/common/Text';
 import { ErrorState } from '../src/components/common/ErrorState';
@@ -186,13 +187,10 @@ export default function SavingsContributionFormScreen() {
             containerStyle={{ marginBottom: spacing.md }}
           />
 
-          <FormInput
+          <DateField
             label="Date"
-            placeholder="YYYY-MM-DD"
             value={date}
-            onChangeText={setDate}
-            autoCapitalize="none"
-            keyboardType="numbers-and-punctuation"
+            onChange={setDate}
             hint="Date the contribution was made"
             containerStyle={{ marginBottom: spacing.md }}
           />

@@ -9,6 +9,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenLayout } from '../src/components/layout/ScreenLayout';
 import { Header } from '../src/components/layout/Header';
 import { FormInput } from '../src/components/forms/FormInput';
+import { DateField } from '../src/components/forms/DateField';
 import { Button } from '../src/components/common/Button';
 import { Text } from '../src/components/common/Text';
 import { ErrorState } from '../src/components/common/ErrorState';
@@ -169,14 +170,13 @@ export default function SavingsTargetFormScreen() {
             containerStyle={{ marginBottom: spacing.md }}
           />
 
-          <FormInput
+          <DateField
             label="Target date (optional)"
-            placeholder="YYYY-MM-DD"
             value={targetDate}
-            onChangeText={setTargetDate}
-            autoCapitalize="none"
-            keyboardType="numbers-and-punctuation"
+            onChange={setTargetDate}
+            placeholder="No target date"
             hint="e.g. 2027-06-30"
+            clearable
             containerStyle={{ marginBottom: spacing.md }}
           />
 

@@ -26,6 +26,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-sqlite',
     'expo-secure-store',
+    '@react-native-community/datetimepicker',
     [
       'expo-splash-screen',
       {

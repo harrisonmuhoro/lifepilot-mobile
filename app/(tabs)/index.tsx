@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
+import { useRouter } from 'expo-router';
 import {
   Compass,
   CheckCircle2,
@@ -19,6 +20,7 @@ import { useAuthStore } from '../../src/stores/authStore';
 import { formatMinorUnits } from '../../src/schemas/financeSchemas';
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const { colors, spacing } = useTheme();
   const { isInitialized, currentVersion } = useDatabase();
   const user = useAuthStore((state) => state.user);
@@ -190,7 +192,7 @@ export default function DashboardScreen() {
       <Section
         title="Today's Agenda"
         actionText="View Planner"
-        onAction={() => {}}
+        onAction={() => router.push('/planner')}
       >
         <Card variant="default">
           <EmptyState
@@ -198,7 +200,7 @@ export default function DashboardScreen() {
             title="Ready for Planning"
             description="No tasks scheduled yet. Start by establishing your daily priorities."
             actionTitle="Add Priority"
-            onAction={() => {}}
+            onAction={() => router.push('/task-form')}
           />
         </Card>
       </Section>

@@ -3,7 +3,14 @@ import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Mail, Lock, Compass, PlayCircle } from 'lucide-react-native';
+import {
+  Mail,
+  Lock,
+  Compass,
+  PlayCircle,
+  Eye,
+  EyeOff,
+} from 'lucide-react-native';
 import { ScreenLayout } from '../../src/components/layout/ScreenLayout';
 import { Text } from '../../src/components/common/Text';
 import { Button } from '../../src/components/common/Button';
@@ -22,6 +29,7 @@ export default function LoginScreen() {
   const login = useAuthStore((state) => state.login);
   const enterDemoMode = useAuthStore((state) => state.enterDemoMode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     control,
@@ -151,12 +159,28 @@ export default function LoginScreen() {
             <FormInput
               label="Password"
               placeholder="••••••••"
-              secureTextEntry
+              secureTextEntry={!showPassword}
               value={value}
               onBlur={onBlur}
               onChangeText={onChange}
               error={errors.password?.message}
               leftIcon={<Lock size={18} color={colors.textMuted} />}
+              rightIcon={
+                <TouchableOpacity
+                  onPress={() => setShowPassword((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPassword ? 'Hide password' : 'Show password'
+                  }
+                  hitSlop={8}
+                >
+                  {showPassword ? (
+                    <EyeOff size={18} color={colors.textMuted} />
+                  ) : (
+                    <Eye size={18} color={colors.textMuted} />
+                  )}
+                </TouchableOpacity>
+              }
             />
           )}
         />
