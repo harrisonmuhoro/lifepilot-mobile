@@ -1,5 +1,10 @@
 import { useCallback, useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Compass,
@@ -43,6 +48,12 @@ export default function DashboardScreen() {
   const { isInitialized, currentVersion } = useDatabase();
   const user = useAuthStore((state) => state.user);
   const today = useNairobiToday();
+  const { width: screenWidth } = useWindowDimensions();
+  // Metric cards scale with screen width: ~2.3 cards peek on phones,
+  // capped so tablets don't get oversized tiles.
+  const metricCardWidth = Math.round(
+    Math.min(220, Math.max(150, screenWidth * 0.42))
+  );
   const [refreshing, setRefreshing] = useState(false);
 
   const {
@@ -160,11 +171,11 @@ export default function DashboardScreen() {
           },
         ]}
       >
-        <View>
+        <View style={{ flex: 1, marginRight: spacing.sm }}>
           <Text variant="caption" color="secondary">
             {formattedDate}
           </Text>
-          <Text variant="h1" weight="bold">
+          <Text variant="h1" weight="bold" numberOfLines={1}>
             {user ? `Hello, ${user.name}` : 'Welcome, Pilot'}
           </Text>
         </View>
@@ -197,7 +208,10 @@ export default function DashboardScreen() {
             }}
           >
             {/* Planner Snapshot */}
-            <Card variant="elevated" style={styles.metricCard}>
+            <Card
+              variant="elevated"
+              style={[styles.metricCard, { width: metricCardWidth }]}
+            >
               <View style={styles.metricHeader}>
                 <Text variant="bodySm" color="secondary">
                   {"Today's Focus"}
@@ -224,7 +238,10 @@ export default function DashboardScreen() {
             </Card>
 
             {/* Finance Snapshot — per-currency net cash flow, never combined */}
-            <Card variant="elevated" style={styles.metricCard}>
+            <Card
+              variant="elevated"
+              style={[styles.metricCard, { width: metricCardWidth }]}
+            >
               <View style={styles.metricHeader}>
                 <Text variant="bodySm" color="secondary">
                   Net cash flow
@@ -294,7 +311,10 @@ export default function DashboardScreen() {
             </Card>
 
             {/* Productivity Snapshot */}
-            <Card variant="elevated" style={styles.metricCard}>
+            <Card
+              variant="elevated"
+              style={[styles.metricCard, { width: metricCardWidth }]}
+            >
               <View style={styles.metricHeader}>
                 <Text variant="bodySm" color="secondary">
                   Productivity
