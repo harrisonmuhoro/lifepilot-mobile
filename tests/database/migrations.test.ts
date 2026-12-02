@@ -6,6 +6,8 @@ import { migration001 } from '../../src/database/migrations/001_initial_schema';
 import { migration002 } from '../../src/database/migrations/002_convert_transaction_amounts_to_minor_units';
 import { migration003 } from '../../src/database/migrations/003_transaction_currency_integrity';
 import { migration004 } from '../../src/database/migrations/004_task_completion_metadata';
+import { migration005 } from '../../src/database/migrations/005_budget_envelopes';
+import { migration006 } from '../../src/database/migrations/006_savings_targets';
 import { Migration } from '../../src/types/database';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { createRealSQLiteAdapter } from '../helpers/sqliteAdapter';
@@ -610,6 +612,226 @@ describe('Database Migration Runner & Real SQLite Integration Tests', () => {
         .prepare("PRAGMA table_info('tasks')")
         .all() as { name: string }[];
       expect(tableInfo.map((c) => c.name)).not.toContain('completed_at');
+    });
+  });
+
+  describe('Migrations 005–006 — Finance engine upgrade safety (Phase 2.8)', () => {
+    const ALL_MIGRATIONS = [
+      migration001,
+      migration002,
+      migration003,
+      migration004,
+      migration005,
+      migration006,
+    ];
+    const PRE_005 = ALL_MIGRATIONS.slice(0, 4);
+    const PRE_006 = ALL_MIGRATIONS.slice(0, 5);
+
+    it('fresh install applies all six migrations in order', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(6);
+
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6]);
+
+      const tables = nativeDb
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        )
+        .all() as { name: string }[];
+      const names = tables.map((t) => t.name);
+      for (const expected of [
+        'budgets',
+        'savings_contributions',
+        'savings_targets',
+        'sync_cursor',
+        'sync_outbox',
+        'tasks',
+        'transactions',
+      ]) {
+        expect(names).toContain(expected);
+      }
+    });
+
+    it('upgrades a populated Phase 2.1–2.4 database (v4) to v6 preserving all data', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      // Simulate a real pre-2.5 install: migrations 001–004 applied with data.
+      await runMigrations(expoDb, PRE_005);
+      nativeDb
+        .prepare(
+          `INSERT INTO tasks (id, title, status, priority, synced, created_at, updated_at, completed_at)
+           VALUES ('task_keep', 'Existing task', 'completed', 'high', 1, '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`
+        )
+        .run();
+      nativeDb
+        .prepare(
+          `INSERT INTO transactions (id, amount_minor, type, category, description, date, currency, synced, created_at, updated_at, deleted_at)
+           VALUES ('tx_keep', 123450, 'expense', 'food', 'Lunch', '2026-11-15', 'KES', 0, '2026-11-15T10:00:00Z', '2026-11-15T10:00:00Z', NULL)`
+        )
+        .run();
+      nativeDb
+        .prepare(
+          `INSERT INTO sync_outbox (id, entity_type, entity_id, operation, payload, client_timestamp, attempts, status, created_at, updated_at)
+           VALUES ('ob_keep', 'task', 'task_keep', 'CREATE', '{}', '2026-10-01T00:00:00Z', 0, 'pending', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(6);
+
+      // Every pre-existing row survives untouched.
+      expect(
+        nativeDb.prepare('SELECT COUNT(*) AS c FROM tasks').get() as {
+          c: number;
+        }
+      ).toMatchObject({ c: 1 });
+      expect(
+        nativeDb
+          .prepare(
+            'SELECT amount_minor, currency FROM transactions WHERE id = ?'
+          )
+          .get('tx_keep')
+      ).toEqual({ amount_minor: 123450, currency: 'KES' });
+      expect(
+        nativeDb
+          .prepare('SELECT entity_id FROM sync_outbox WHERE id = ?')
+          .get('ob_keep')
+      ).toEqual({ entity_id: 'task_keep' });
+
+      // New tables are usable after upgrade.
+      nativeDb
+        .prepare(
+          `INSERT INTO budgets (id, month, category, amount_minor, currency, synced, created_at, updated_at)
+           VALUES ('b1', '2026-12', 'food', 50000, 'KES', 0, 'x', 'x')`
+        )
+        .run();
+      nativeDb
+        .prepare(
+          `INSERT INTO savings_targets (id, name, target_amount_minor, currency, status, synced, created_at, updated_at)
+           VALUES ('st1', 'Goal', 100000, 'KES', 'active', 0, 'x', 'x')`
+        )
+        .run();
+      expect(
+        nativeDb.prepare('SELECT COUNT(*) AS c FROM budgets').get() as {
+          c: number;
+        }
+      ).toMatchObject({ c: 1 });
+    });
+
+    it('upgrades a Phase 2.5 database (v5 with budgets) to v6 preserving budgets', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, PRE_006);
+      // A soft-deleted budget must survive the upgrade and keep its
+      // deleted_at marker so the partial unique index stays correct.
+      nativeDb
+        .prepare(
+          `INSERT INTO budgets (id, month, category, amount_minor, currency, synced, created_at, updated_at, deleted_at)
+           VALUES ('b_old', '2026-11', 'transport', 20000, 'USD', 0, 'x', 'x', '2026-11-20T00:00:00Z'),
+                  ('b_live', '2026-11', 'food', 30000, 'KES', 0, 'x', 'x', NULL)`
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(6);
+
+      const rows = nativeDb
+        .prepare('SELECT id, deleted_at FROM budgets ORDER BY id')
+        .all() as { id: string; deleted_at: string | null }[];
+      expect(rows).toEqual([
+        { id: 'b_live', deleted_at: null },
+        { id: 'b_old', deleted_at: '2026-11-20T00:00:00Z' },
+      ]);
+
+      // Partial unique index still enforced after upgrade: recreating the
+      // soft-deleted identity is allowed, duplicating the live one is not.
+      nativeDb
+        .prepare(
+          `INSERT INTO budgets (id, month, category, amount_minor, currency, synced, created_at, updated_at, deleted_at)
+           VALUES ('b_recreate', '2026-11', 'transport', 25000, 'USD', 0, 'x', 'x', NULL)`
+        )
+        .run();
+      expect(() =>
+        nativeDb
+          .prepare(
+            `INSERT INTO budgets (id, month, category, amount_minor, currency, synced, created_at, updated_at)
+             VALUES ('b_dup', '2026-11', 'food', 1, 'KES', 0, 'x', 'x')`
+          )
+          .run()
+      ).toThrow();
+    });
+
+    it('is idempotent: re-running all six migrations changes nothing', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, ALL_MIGRATIONS);
+      nativeDb
+        .prepare(
+          `INSERT INTO savings_targets (id, name, target_amount_minor, currency, status, synced, created_at, updated_at)
+           VALUES ('st_keep', 'Keep', 5000, 'KES', 'active', 0, 'x', 'x')`
+        )
+        .run();
+
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(6);
+      expect(await getAppliedMigrations(expoDb)).toHaveLength(6);
+      expect(
+        nativeDb
+          .prepare('SELECT name FROM savings_targets WHERE id = ?')
+          .get('st_keep')
+      ).toEqual({ name: 'Keep' });
+    });
+
+    it('rolls back migration 006 cleanly on failure and can be retried', async () => {
+      const { expoDb, nativeDb } = createRealSQLiteAdapter();
+
+      await runMigrations(expoDb, PRE_006);
+      nativeDb
+        .prepare(
+          `INSERT INTO budgets (id, month, category, amount_minor, currency, synced, created_at, updated_at)
+           VALUES ('b_safe', '2026-12', 'food', 1000, 'KES', 0, 'x', 'x')`
+        )
+        .run();
+
+      // A failing v6 must not leave half-created savings tables behind.
+      const failingV6: Migration = {
+        version: 6,
+        name: 'savings_targets',
+        up: async (db: SQLiteDatabase) => {
+          await db.execAsync(`
+            CREATE TABLE savings_targets (id TEXT PRIMARY KEY);
+            CREATE TABLE savings_contributions (id TEXT PRIMARY KEY);
+            INSERT INTO savings_targets VALUES ('partial');
+            INSERT INTO table_that_does_not_exist VALUES (1);
+          `);
+        },
+      };
+
+      await expect(
+        runMigrations(expoDb, [...PRE_006, failingV6])
+      ).rejects.toThrow();
+
+      // schema_migrations stops at 5 and no partial v6 objects remain.
+      const applied = await getAppliedMigrations(expoDb);
+      expect(applied.map((m) => m.version)).toEqual([1, 2, 3, 4, 5]);
+      const leftovers = nativeDb
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('savings_targets','savings_contributions')"
+        )
+        .all();
+      expect(leftovers).toHaveLength(0);
+      expect(
+        nativeDb.prepare('SELECT COUNT(*) AS c FROM budgets').get() as {
+          c: number;
+        }
+      ).toMatchObject({ c: 1 });
+
+      // Retry with the real migration succeeds.
+      const latestVersion = await runMigrations(expoDb, ALL_MIGRATIONS);
+      expect(latestVersion).toBe(6);
     });
   });
 });

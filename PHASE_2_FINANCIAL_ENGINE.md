@@ -1,6 +1,6 @@
 # Phase 2 — Financial Engine (Vision)
 
-**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`); Phase 2.6 (savings targets) merged via PR #11 (`a96e8d1`); Phase 2.7 (finance dashboard & transaction history) merged via PR #12 (`713c48e`). Remaining increment 2.8 (verification & hardening) not started; requires its own spec + approval before build, matching the Phase 1 pattern.
+**Status:** In progress — Phase 2.1 (financial data foundation) merged via PR #7 (`8187d65`); Phase 2.2 (income & expense management) merged via PR #8 (`44ae2c9`); Phase 2.3 (categories) covered by 2.1 — no separate increment needed; Phase 2.4 (monthly calculations) merged via PR #9 (`83e3f0f`); Phase 2.5 (budget envelopes) merged via PR #10 (`f8d0e94`); Phase 2.6 (savings targets) merged via PR #11 (`a96e8d1`); Phase 2.7 (finance dashboard & transaction history) merged via PR #12 (`713c48e`); Phase 2.8 (verification & hardening) implemented on `feature/phase-2.8-financial-engine-hardening` — pending PR review/merge.
 **Depends on:** Phase 0 complete (currency integrity hardened). Independent of Phase 1.4.
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 2
 
@@ -158,6 +158,56 @@ Finance overview hardening + dedicated transaction history. **No new migration**
 - UI — `ExpenseBreakdownCard` (per-currency category totals, share %, relative-width bars — presentation only), Finance tab gains the breakdown card and a bounded "Recent transactions" section (5 newest, edit/delete preserved, "View all" → history); the old unbounded-feeling list + type chips moved to the dedicated screen. `app/transaction-history.tsx`: debounced (350 ms) search, type chips (category options reconcile to the type's taxonomy; `all` shows the deduplicated union), date presets + validated custom range (real calendar dates, end ≥ start, errors shown inline before any query), currency chips built only from persisted distinct currencies + explicit Unknown, keyset "Load more" with loading/end/error states, edit + confirmed soft-delete, pull-to-refresh, back navigation. Route registered in `app/_layout.tsx`; typed routes regenerated.
 - Tests: `tests/features/finance/transactionHistory.test.ts` (25 real-SQLite tests — filters, NULL currency, date presets resolved in Nairobi time, invalid ranges rejected pre-query, case-insensitive + wildcard-safe search, soft-delete exclusion, cursor pagination with no dup/omission across >page-limit datasets, malformed cursor rejection, breakdown grouping/shares/unknown-currency/empty/invalid month), `tests/stores/financeStore.test.ts` (+13 — recent/breakdown loading, isolation, filter merge + category reconcile, cursor append, end-of-results no-op, stale-response drop, error retention, mutation refresh), `tests/components/finance/financeScreen.test.tsx` (updated for the recent section + breakdown card + View-all navigation) and `tests/components/finance/transactionHistoryScreen.test.tsx` (10 render tests — states, filters, custom-range validation, pagination, edit/delete).
 - Deferred (per spec): account balances/opening balances, transfers, currency conversion, forecasting, recurring transactions, M-Pesa/bank integrations, sync worker, user-defined categories, new primary tabs, external analytics.
+
+## 8g. Phase 2.8 delivery — verification & hardening (branch `feature/phase-2.8-financial-engine-hardening`)
+
+Hardening gate only — no new financial features, no schema change. **No migration was necessary**: the audit found no schema defect; migrations 001–006 were verified instead (see below).
+
+### Areas audited
+
+- **A — Data integrity:** transactions (type/category taxonomy, positive integer minor units, NULL-currency preservation, `YYYY-MM-DD` dates, idempotent soft delete), budgets (partial unique index on `month+category+currency`, soft-deleted rows don't block recreation, spending counts only matching active expenses — income and currency mismatches excluded, NULL currency never coerced to KES), savings (progress from active contributions only, contributions inherit target currency and cannot be retargeted, completed/archived targets reject contributions, oversave accurate, no phantom income/expense rows), history (SQLite-side filtering, bound params, LIKE escaping, deterministic `date DESC, created_at DESC, id ASC` ordering, keyset pagination).
+- **B — Monetary correctness:** integer `SUM()` everywhere (no `TOTAL()`), `Number.isSafeInteger` validation on aggregates, per-currency grouping with NULL preserved as its own group, no currency mixing, display formatting kept out of calculations. Covered by existing engine tests plus new boundary tests (safe-integer edge, SQLite overflow propagation, negative net, zero income/expense, overspend, oversave, multi-currency).
+- **C — Migrations 001–006:** runner applies each version once in order inside a transaction; failures roll back and leave `schema_migrations` consistent; released migrations untouched. New runner-level tests cover fresh install, upgrade from a populated v4 database (Phase 2.1–2.4 data) and a populated v5 database (Phase 2.6 savings data) to v6 with data preservation, idempotent re-run, and failure recovery (a failing v6 leaves the DB at v5).
+- **D — Outbox atomicity:** every finance mutation writes domain row + outbox event in one `withTransaction`; existing tests force outbox failure and assert full rollback for all entity types.
+- **E — Cross-feature consistency:** monotonic seq guards on all async loaders; mutation refreshes are best-effort and cannot fail the persisted mutation; per-section error channels.
+- **F — Offline/lifecycle:** all finance operations are local SQLite only — no network dependency exists to audit; new test proves a closed/reopened database file recovers transactions, budgets, targets, contributions and pending outbox events (restart persistence).
+- **G — Performance:** benchmarked through the real repositories on real SQLite (`tests/features/finance/financialPerformance.test.ts`) at 1k/10k/50k transactions.
+- **H — UI/navigation:** existing screen/component suites cover both navigation directions, form edit/create behavior, refresh-on-return, empty/loading/error states; no UI defects found in code review. Manual device pass deferred (no emulator/device in this environment).
+
+### Defects found and fixed
+
+1. **`TransactionRepository.searchTransactions` accepted malformed cursors** — a cursor with empty `created_at` or `id` segments (e.g. `2026-12-01||abc`) parsed successfully and produced a silently wrong keyset boundary. Fixed: empty segments now reject the cursor (`transactionRepository.ts`).
+2. **`financeStore.loadTargetDetail` lacked the stale-response guard** used by every other loader — a slow response for a previously selected target could overwrite the detail of a newer selection. Fixed: monotonic seq guard added (`financeStore.ts`), regression test in `tests/stores/savingsStore.test.ts`.
+
+### Coverage added
+
+- `tests/features/finance/financialHardening.test.ts` — restart persistence across a reopened DB file; summary↔breakdown↔budget consistency after edits; currency isolation edge cases; contribution lifecycle rules.
+- `tests/features/finance/financialPerformance.test.ts` — query timings + `EXPLAIN QUERY PLAN` assertions + full cursor-traversal correctness at 10k rows.
+- `tests/database/migrations.test.ts` — +4 runner-level tests for migrations 005/006 upgrade paths.
+- `tests/stores/savingsStore.test.ts` — stale-guard regression for `loadTargetDetail`.
+- `tests/helpers/sqliteAdapter.ts` — now prefers `better-sqlite3` and falls back to Node's built-in `node:sqlite` (both real SQLite) so the suite runs on machines without native build tools.
+
+### Performance measurements (local: Windows, Node 26, in-memory SQLite via `node:sqlite`; device numbers will differ)
+
+| Dataset | monthly-summary | expense-breakdown | budget-envelopes | history page | history search | cursor page | savings overview |
+|---|---|---|---|---|---|---|---|
+| 1,000 txns | 38 ms | 4 ms | 8 ms | 6 ms | 3 ms | 10 ms | 3 ms |
+| 10,000 txns | 26 ms | 17 ms | 16 ms | 2 ms | 2 ms | 36 ms | 2 ms |
+| 50,000 txns | 243 ms | 149 ms | 152 ms | 13 ms | 12 ms | 223 ms | 1 ms |
+
+Query plans: monthly summary uses `idx_transactions_date` (temp B-tree for `GROUP BY`); history search scans with a temp B-tree for ordering — acceptable at current scale; no index added without evidence of a user-visible problem. Full 10k-row cursor traversal (96 pages) completed correctly in ~5.5 s — a bulk-scan cost, not an interactive path; per-page latency stays tens of ms. **Deferred:** re-benchmark on a physical Android device before Phase 3 if history datasets grow.
+
+### Quality gates
+
+- `npm run typecheck` — clean (a stale gitignored `.expo/types/router.d.ts` generated before Phase 2 routes caused 13 false errors locally; regenerated artifacts resolve it — CI unaffected).
+- `npm run lint` — clean, 0 errors/warnings.
+- `npm run format:check` — all Phase 2.8 files pass; 77 pre-existing files fail locally due to `core.autocrlf=true` CRLF checkout vs Prettier `endOfLine: lf` (environment artifact, unchanged from baseline; CI checks out LF).
+- `npm run test:ci` — 487/487 tests pass (baseline was 470; +17 new hardening/migration/perf/store tests).
+
+### Deferred
+
+- Manual Android device/emulator pass (none available in this environment).
+- On-device performance re-verification at 50k rows.
 
 ## 9. Exit condition
 
