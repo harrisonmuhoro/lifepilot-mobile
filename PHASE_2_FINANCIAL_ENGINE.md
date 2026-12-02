@@ -35,7 +35,7 @@ Build a reliable, offline-first financial management system that records income 
 5. **No fake metrics** — dashboard figures derive from persisted rows only.
 6. **Atomic mutations** — entity write + `sync_outbox` enqueue inside `withTransaction`, same as `TaskRepository`.
 
-## 4. Proposed increments (not yet approved)
+## 4. Increments (all delivered — 2.1–2.8 merged via PRs #7–#13)
 
 | Increment | Scope                                                                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
