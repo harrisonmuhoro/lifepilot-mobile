@@ -189,11 +189,11 @@ Hardening gate only — no new financial features, no schema change. **No migrat
 
 ### Performance measurements (local: Windows, Node 26, in-memory SQLite via `node:sqlite`; device numbers will differ)
 
-| Dataset | monthly-summary | expense-breakdown | budget-envelopes | history page | history search | cursor page | savings overview |
-|---|---|---|---|---|---|---|---|
-| 1,000 txns | 38 ms | 4 ms | 8 ms | 6 ms | 3 ms | 10 ms | 3 ms |
-| 10,000 txns | 26 ms | 17 ms | 16 ms | 2 ms | 2 ms | 36 ms | 2 ms |
-| 50,000 txns | 243 ms | 149 ms | 152 ms | 13 ms | 12 ms | 223 ms | 1 ms |
+| Dataset     | monthly-summary | expense-breakdown | budget-envelopes | history page | history search | cursor page | savings overview |
+| ----------- | --------------- | ----------------- | ---------------- | ------------ | -------------- | ----------- | ---------------- |
+| 1,000 txns  | 38 ms           | 4 ms              | 8 ms             | 6 ms         | 3 ms           | 10 ms       | 3 ms             |
+| 10,000 txns | 26 ms           | 17 ms             | 16 ms            | 2 ms         | 2 ms           | 36 ms       | 2 ms             |
+| 50,000 txns | 243 ms          | 149 ms            | 152 ms           | 13 ms        | 12 ms          | 223 ms      | 1 ms             |
 
 Query plans: monthly summary uses `idx_transactions_date` (temp B-tree for `GROUP BY`); history search scans with a temp B-tree for ordering — acceptable at current scale; no index added without evidence of a user-visible problem. Full 10k-row cursor traversal (96 pages) completed correctly in ~5.5 s — a bulk-scan cost, not an interactive path; per-page latency stays tens of ms. **Deferred:** re-benchmark on a physical Android device before Phase 3 if history datasets grow.
 
