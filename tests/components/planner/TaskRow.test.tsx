@@ -10,6 +10,7 @@ const baseTask: Task = {
   status: 'pending',
   priority: 'high',
   dueDate: '2026-12-15',
+  dueTime: null,
   completedAt: null,
   synced: false,
   createdAt: '2026-12-01T00:00:00.000Z',

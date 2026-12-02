@@ -11,6 +11,7 @@ const task = (over: Partial<Task> = {}): Task => ({
   status: 'pending',
   priority: 'medium',
   dueDate: '2026-12-10',
+  dueTime: null,
   completedAt: null,
   synced: true,
   createdAt: '2026-12-01T08:00:00.000Z',
@@ -22,7 +23,7 @@ const task = (over: Partial<Task> = {}): Task => ({
 describe('reminderTriggerFor', () => {
   it('returns 09:00 local on the due date for a future date', () => {
     const now = new Date(2026, 11, 1, 12, 0, 0); // Dec 1, noon local
-    const trigger = reminderTriggerFor('2026-12-10', now);
+    const trigger = reminderTriggerFor('2026-12-10', null, now);
     expect(trigger).not.toBeNull();
     expect(trigger!.getFullYear()).toBe(2026);
     expect(trigger!.getMonth()).toBe(11);
@@ -33,14 +34,14 @@ describe('reminderTriggerFor', () => {
 
   it('keeps today 09:00 when it is still in the future', () => {
     const now = new Date(2026, 11, 10, 8, 0, 0);
-    const trigger = reminderTriggerFor('2026-12-10', now);
+    const trigger = reminderTriggerFor('2026-12-10', null, now);
     expect(trigger!.getDate()).toBe(10);
     expect(trigger!.getHours()).toBe(9);
   });
 
   it('rolls to tomorrow 09:00 when today 09:00 already passed', () => {
     const now = new Date(2026, 11, 10, 15, 0, 0);
-    const trigger = reminderTriggerFor('2026-12-10', now);
+    const trigger = reminderTriggerFor('2026-12-10', null, now);
     expect(trigger!.getDate()).toBe(11);
     expect(trigger!.getHours()).toBe(9);
   });
@@ -48,6 +49,29 @@ describe('reminderTriggerFor', () => {
   it('returns null for invalid dates', () => {
     expect(reminderTriggerFor('not-a-date')).toBeNull();
     expect(reminderTriggerFor('2026-02-31')).toBeNull();
+  });
+
+  it('fires at the due time when one is set', () => {
+    const now = new Date(2026, 11, 1, 12, 0, 0);
+    const trigger = reminderTriggerFor('2026-12-10', '14:30', now);
+    expect(trigger!.getDate()).toBe(10);
+    expect(trigger!.getHours()).toBe(14);
+    expect(trigger!.getMinutes()).toBe(30);
+  });
+
+  it('rolls a passed due time to the next day at the same time', () => {
+    const now = new Date(2026, 11, 10, 15, 0, 0);
+    const trigger = reminderTriggerFor('2026-12-10', '14:30', now);
+    expect(trigger!.getDate()).toBe(11);
+    expect(trigger!.getHours()).toBe(14);
+    expect(trigger!.getMinutes()).toBe(30);
+  });
+
+  it('ignores malformed due times and falls back to 09:00', () => {
+    const now = new Date(2026, 11, 1, 12, 0, 0);
+    const trigger = reminderTriggerFor('2026-12-10', '9am', now);
+    expect(trigger!.getHours()).toBe(9);
+    expect(trigger!.getMinutes()).toBe(0);
   });
 });
 
@@ -87,7 +111,7 @@ describe('planReminderSync', () => {
   });
 
   it('reschedules when the due date changed', () => {
-    const oldTrigger = reminderTriggerFor('2026-12-05', now)!;
+    const oldTrigger = reminderTriggerFor('2026-12-05', null, now)!;
     const scheduled = [
       {
         identifier: 'task-reminder-t1',
@@ -112,7 +136,7 @@ describe('planReminderSync', () => {
   });
 
   it('accepts second-precision timestamps from native triggers', () => {
-    const trigger = reminderTriggerFor('2026-12-10', now)!;
+    const trigger = reminderTriggerFor('2026-12-10', null, now)!;
     const seconds = Math.floor(trigger.getTime() / 1000);
     const scheduled = [
       {

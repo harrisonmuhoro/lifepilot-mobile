@@ -1,4 +1,4 @@
-import { isoDateSchema } from '../../schemas/taskSchemas';
+import { dueTimeSchema, isoDateSchema } from '../../schemas/taskSchemas';
 import { addDays } from '../../utils/dates';
 
 export type DueChoice = 'none' | 'today' | 'tomorrow' | 'nextWeek' | 'custom';
@@ -33,4 +33,40 @@ export const resolveDueDate = (
   }
   const days = PRESET_DAYS[choice];
   return days === null ? null : addDays(today, days);
+};
+
+/**
+ * Resolves the optional due-time field. Empty string means "no time"
+ * (reminders fall back to 09:00). Throws on a malformed value so the
+ * form can surface a validation error.
+ */
+export const resolveDueTime = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = dueTimeSchema.safeParse(trimmed);
+  if (!parsed.success) {
+    throw new Error('Due time must be in HH:MM format');
+  }
+  return trimmed;
+};
+
+/**
+ * True when the resolved due date/time is already in the past relative
+ * to `today` (YYYY-MM-DD) and `nowMinutes` (minutes since local midnight).
+ * A bare due date (no time) is only "past" when the date itself is
+ * before today — a task due today is valid all day. When a time is set
+ * on today's date, the time must still be in the future.
+ */
+export const dueIsInPast = (
+  dueDate: string | null,
+  dueTime: string | null,
+  today: string,
+  nowMinutes: number
+): boolean => {
+  if (!dueDate) return false;
+  if (dueDate < today) return true;
+  if (dueDate > today || !dueTime) return false;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(dueTime);
+  if (!match) return false;
+  return Number(match[1]) * 60 + Number(match[2]) < nowMinutes;
 };

@@ -56,7 +56,7 @@ A user can fully manage daily responsibilities — create, edit, complete, delet
 
 **Remaining gaps:**
 
-- Schema lacks: time-of-day, recurrence fields, habit linkage. `due_date` is date-only `YYYY-MM-DD`.
+- Schema lacks: habit linkage. `due_date` is `YYYY-MM-DD` with optional `due_time` `HH:MM` (migration 007).
 - Recurrence: **deferred by explicit product decision** (see §3.1 and §5) — not an oversight; no Phase 1 increment will implement it.
 - Reminders cover local notifications only; email/SMS reminders require the Phase 3 backend and are out of scope.
 - No habit model at all (habits are named in the pillar but have no schema; deferred to Phase 6).
@@ -72,7 +72,7 @@ Schema additions are delivered **per increment**:
 
 - **Phase 1.1 (done):** `completed_at TEXT NULL` — timestamp of completion (enables streaks/completion-rate analytics later). Delivered via migration `004_task_completion_metadata`.
 - **Phase 1.4 — recurrence (deferred by decision):** **Approved decision (final): recurring tasks are deferred to a later phase.** No recurrence columns (`recurrence_rule`/interval), occurrence generation, completion history, or recurrence UI will be added in Phase 1. A future phase may add them via a new migration without cost to current data. Local reminders were delivered separately via PR #14 and are **not** part of this deferral.
-- **Out of scope for all of Phase 1:** time-of-day columns — revisit in Phase 5 (time allocation).
+- **Due time (approved override):** `due_time TEXT NULL` (24-hour `HH:MM`) added via migration `007_task_due_time`. This overrides the earlier "time-of-day deferred to Phase 5" note — scoped to the task due time only; broader scheduling/time allocation remains Phase 5. Reminders fire at the chosen time (fallback 09:00); past due dates/times are rejected at the form layer.
 
 Keep `due_date` as `YYYY-MM-DD`.
 

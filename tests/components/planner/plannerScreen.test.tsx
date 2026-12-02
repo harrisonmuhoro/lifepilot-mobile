@@ -18,6 +18,7 @@ const makeTask = (over: Partial<Task> = {}): Task => ({
   status: 'pending',
   priority: 'medium',
   dueDate: null,
+  dueTime: null,
   completedAt: null,
   synced: false,
   createdAt: '2026-12-01T00:00:00.000Z',

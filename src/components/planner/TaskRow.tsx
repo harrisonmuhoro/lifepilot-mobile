@@ -4,7 +4,7 @@ import { CheckSquare, Square, Trash2, Flag } from 'lucide-react-native';
 import { useTheme } from '../../hooks/useTheme';
 import { Text } from '../common/Text';
 import { Badge, type BadgeVariant } from '../common/Badge';
-import { formatDueDate } from '../../utils/dates';
+import { formatDueDate, formatTime12 } from '../../utils/dates';
 import type { Task, TaskPriority } from '../../features/planner/types';
 
 export interface TaskRowProps {
@@ -116,6 +116,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               weight={isOverdue ? 'semiBold' : 'regular'}
             >
               {dueLabel}
+              {task.dueTime ? ` · ${formatTime12(task.dueTime)}` : ''}
             </Text>
           )}
           {isCompleted && task.completedAt && (

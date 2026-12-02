@@ -12,6 +12,7 @@ import { ScreenLayout } from '../src/components/layout/ScreenLayout';
 import { Header } from '../src/components/layout/Header';
 import { FormInput } from '../src/components/forms/FormInput';
 import { DateField } from '../src/components/forms/DateField';
+import { TimeField } from '../src/components/forms/TimeField';
 import { Button } from '../src/components/common/Button';
 import { Text } from '../src/components/common/Text';
 import { LoadingState } from '../src/components/common/LoadingState';
@@ -26,9 +27,11 @@ import {
 } from '../src/features/planner/taskService';
 import type { TaskPriority } from '../src/features/planner/types';
 import { taskPriorityEnum } from '../src/schemas/taskSchemas';
-import { todayInNairobi, addDays } from '../src/utils/dates';
+import { todayInNairobi, addDays, nairobiMinutesNow } from '../src/utils/dates';
 import {
   resolveDueDate,
+  resolveDueTime,
+  dueIsInPast,
   type DueChoice,
 } from '../src/features/planner/taskForm';
 
@@ -57,6 +60,13 @@ export default function TaskFormScreen() {
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [dueChoice, setDueChoice] = useState<DueChoice>('none');
   const [customDate, setCustomDate] = useState('');
+  const [dueTime, setDueTime] = useState('');
+  // Original persisted due values — used to allow re-saving an
+  // already-overdue task without tripping the past-date guard.
+  const [originalDue, setOriginalDue] = useState<{
+    date: string | null;
+    time: string | null;
+  }>({ date: null, time: null });
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -93,6 +103,8 @@ export default function TaskFormScreen() {
         setTitle(task.title);
         setDescription(task.description ?? '');
         setPriority(task.priority);
+        setDueTime(task.dueTime ?? '');
+        setOriginalDue({ date: task.dueDate, time: task.dueTime });
         if (task.dueDate === null) {
           setDueChoice('none');
         } else if (task.dueDate === today) {
@@ -120,7 +132,26 @@ export default function TaskFormScreen() {
     setSaving(true);
     Keyboard.dismiss();
     try {
-      const dueDate = resolveDueDate(dueChoice, customDate, todayInNairobi());
+      const today = todayInNairobi();
+      const dueDate = resolveDueDate(dueChoice, customDate, today);
+      const dueTimeValue =
+        dueChoice === 'none' ? null : resolveDueTime(dueTime);
+      // Block new past due dates/times. Editing a task whose due date is
+      // already past is allowed as long as the due values are unchanged.
+      const dueUnchanged =
+        isEditing &&
+        dueDate === originalDue.date &&
+        dueTimeValue === originalDue.time;
+      if (
+        !dueUnchanged &&
+        dueIsInPast(dueDate, dueTimeValue, today, nairobiMinutesNow())
+      ) {
+        throw new Error(
+          dueTimeValue
+            ? 'Due date and time cannot be in the past'
+            : 'Due date cannot be in the past'
+        );
+      }
       const trimmedTitle = title.trim();
       const trimmedDesc = description.trim();
 
@@ -130,6 +161,7 @@ export default function TaskFormScreen() {
           description: trimmedDesc === '' ? null : trimmedDesc,
           priority,
           dueDate,
+          dueTime: dueTimeValue,
         });
       } else {
         await createTask({
@@ -137,6 +169,7 @@ export default function TaskFormScreen() {
           description: trimmedDesc === '' ? undefined : trimmedDesc,
           priority,
           dueDate: dueDate ?? undefined,
+          dueTime: dueTimeValue ?? undefined,
         });
       }
       router.back();
@@ -294,6 +327,17 @@ export default function TaskFormScreen() {
               onChange={setCustomDate}
               placeholder="Select due date"
               hint="e.g. 2026-12-25"
+              minimumDate={new Date()}
+              containerStyle={{ marginTop: spacing.sm }}
+            />
+          )}
+          {dueChoice !== 'none' && (
+            <TimeField
+              value={dueTime}
+              onChange={setDueTime}
+              placeholder="Select time (optional)"
+              hint="Reminder fires at this time — defaults to 9:00 AM"
+              clearable
               containerStyle={{ marginTop: spacing.sm }}
             />
           )}

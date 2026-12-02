@@ -18,6 +18,14 @@ export const isoDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format')
   .refine(isValidCalendarDate, 'Date must be a valid calendar date');
 
+/**
+ * 24-hour "HH:MM" wall-clock time, device-local. Strict format — no
+ * seconds, no 12-hour suffix, no timezone.
+ */
+export const dueTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be in HH:MM format');
+
 const taskFields = {
   title: z
     .string()
@@ -30,6 +38,7 @@ const taskFields = {
     .optional(),
   priority: taskPriorityEnum.default('medium'),
   dueDate: isoDateSchema.optional(),
+  dueTime: dueTimeSchema.optional(),
 };
 
 export const taskSchema = z.object({
@@ -43,7 +52,13 @@ export type TaskFormData = z.infer<typeof taskSchema>;
  * Creation input: callers cannot choose status — new tasks always start as
  * `pending` with `completed_at = NULL` (enforced by the repository).
  */
-export const taskCreateSchema = z.object(taskFields).strict();
+export const taskCreateSchema = z
+  .object(taskFields)
+  .strict()
+  .refine((data) => data.dueTime === undefined || data.dueDate !== undefined, {
+    message: 'A due time requires a due date',
+    path: ['dueTime'],
+  });
 
 export type TaskCreateInput = z.infer<typeof taskCreateSchema>;
 /** Caller-facing create payload — `priority` optional (schema defaults it). */
@@ -66,6 +81,7 @@ export const taskUpdateSchema = z
       .optional(),
     priority: taskPriorityEnum.optional(),
     dueDate: isoDateSchema.nullable().optional(),
+    dueTime: dueTimeSchema.nullable().optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, {

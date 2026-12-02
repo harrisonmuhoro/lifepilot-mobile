@@ -15,6 +15,7 @@ export interface Task {
   status: TaskStatus;
   priority: TaskPriority;
   dueDate: string | null; // YYYY-MM-DD
+  dueTime: string | null; // HH:MM (24-hour, device-local) or null
   completedAt: string | null; // ISO-8601 timestamp
   synced: boolean;
   createdAt: string; // ISO-8601 timestamp
@@ -30,6 +31,7 @@ export interface TaskRow {
   status: string;
   priority: string;
   due_date: string | null;
+  due_time: string | null;
   completed_at: string | null;
   synced: number;
   created_at: string;
@@ -44,6 +46,7 @@ export const taskRowToDomain = (row: TaskRow): Task => ({
   status: row.status as TaskStatus,
   priority: row.priority as TaskPriority,
   dueDate: row.due_date,
+  dueTime: row.due_time ?? null,
   completedAt: row.completed_at,
   synced: row.synced === 1,
   createdAt: row.created_at,

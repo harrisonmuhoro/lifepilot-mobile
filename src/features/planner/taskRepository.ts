@@ -88,6 +88,7 @@ export class TaskRepository {
       status: 'pending',
       priority: input.priority,
       dueDate: input.dueDate ?? null,
+      dueTime: input.dueTime ?? null,
       completedAt: null,
       synced: false,
       createdAt: timestamp,
@@ -98,9 +99,9 @@ export class TaskRepository {
     await withTransaction(this.db, async () => {
       await this.db.runAsync(
         `INSERT INTO tasks (
-          id, title, description, status, priority, due_date,
+          id, title, description, status, priority, due_date, due_time,
           completed_at, synced, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           task.id,
           task.title,
@@ -108,6 +109,7 @@ export class TaskRepository {
           task.status,
           task.priority,
           task.dueDate,
+          task.dueTime,
           task.completedAt,
           0,
           task.createdAt,
@@ -196,6 +198,7 @@ export class TaskRepository {
         assign('description', input.description);
       if (input.priority !== undefined) assign('priority', input.priority);
       if (input.dueDate !== undefined) assign('due_date', input.dueDate);
+      if (input.dueTime !== undefined) assign('due_time', input.dueTime);
 
       const timestamp = nowIso();
       assign('updated_at', timestamp);
@@ -208,6 +211,7 @@ export class TaskRepository {
           input.description !== undefined ? input.description : row.description,
         priority: (input.priority ?? row.priority) as Task['priority'],
         dueDate: input.dueDate !== undefined ? input.dueDate : row.due_date,
+        dueTime: input.dueTime !== undefined ? input.dueTime : row.due_time,
         updatedAt: timestamp,
         synced: false,
       };
