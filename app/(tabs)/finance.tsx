@@ -69,6 +69,8 @@ export default function FinanceScreen() {
     savingsFilter,
     loadSavings,
     setSavingsFilter,
+    exchangeRates,
+    loadExchangeRates,
   } = useFinanceStore();
 
   // Reload whenever the tab regains focus (e.g. returning from a form).
@@ -79,7 +81,15 @@ export default function FinanceScreen() {
       void loadBudgets();
       void loadSavings();
       void loadRecent();
-    }, [loadTransactions, loadSummary, loadBudgets, loadSavings, loadRecent])
+      void loadExchangeRates();
+    }, [
+      loadTransactions,
+      loadSummary,
+      loadBudgets,
+      loadSavings,
+      loadRecent,
+      loadExchangeRates,
+    ])
   );
 
   const openCreate = () => router.push('/transaction-form');
@@ -229,6 +239,7 @@ export default function FinanceScreen() {
             void setSummaryMonth(shiftMonth(summaryMonth, -1))
           }
           onNextMonth={() => void setSummaryMonth(shiftMonth(summaryMonth, 1))}
+          exchangeRates={exchangeRates?.rates ?? null}
         />
       </View>
 

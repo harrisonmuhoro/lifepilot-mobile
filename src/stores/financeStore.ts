@@ -39,6 +39,7 @@ import type {
   TransactionUpdateRequest,
 } from '../schemas/financeSchemas';
 import { currentMonthInNairobi, isValidMonth } from '../utils/dates';
+import { ensureExchangeRates } from '../services/rates/exchangeRates';
 import { logger } from '../utils/logger';
 
 const TAG = 'FinanceStore';
@@ -162,6 +163,9 @@ interface FinanceState {
   breakdownError: string | null;
   /** Distinct currencies for the history filter (null until loaded). */
   historyCurrencies: { codes: string[]; hasUnknown: boolean } | null;
+  /** Latest exchange rates (USD base) for KES estimates — display only. */
+  exchangeRates: { rates: Record<string, number>; fetchedAt: string } | null;
+  exchangeRatesLoading: boolean;
   /** Transaction-history screen state. */
   historyFilters: HistoryFilters;
   historyItems: Transaction[];
@@ -222,6 +226,8 @@ interface FinanceState {
   loadBreakdown: () => Promise<void>;
   /** Loads distinct currencies for the history filter. */
   loadHistoryCurrencies: () => Promise<void>;
+  /** Loads (or refreshes) exchange rates for KES estimates. */
+  loadExchangeRates: () => Promise<void>;
   /** Updates history filters and reloads from the first page. */
   setHistoryFilters: (patch: Partial<HistoryFilters>) => Promise<void>;
   /** Sets the raw search text; pair with reloadHistory (debounced). */
@@ -695,6 +701,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     breakdownLoading: false,
     breakdownError: null,
     historyCurrencies: null,
+    exchangeRates: null,
+    exchangeRatesLoading: false,
     historyFilters: { datePreset: 'all', search: '' },
     historyItems: [],
     historyNextCursor: null,
@@ -878,6 +886,27 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         set({ historyCurrencies });
       } catch (err) {
         logger.error(TAG, 'Failed to load history currencies', err);
+      }
+    },
+
+    loadExchangeRates: async () => {
+      set({ exchangeRatesLoading: true });
+      try {
+        const db = await getDatabase();
+        const payload = await ensureExchangeRates(db);
+        if (payload) {
+          set({
+            exchangeRates: {
+              rates: payload.rates,
+              fetchedAt: payload.fetchedAt,
+            },
+          });
+        }
+      } catch (err) {
+        // Estimates are best-effort — never surface as a finance error.
+        logger.warn(TAG, 'Failed to load exchange rates', err);
+      } finally {
+        set({ exchangeRatesLoading: false });
       }
     },
 

@@ -74,7 +74,7 @@ Suggested build order note: 2.7 (dashboard) naturally lands last since it consum
 3. **Categories** — **fixed validated taxonomy** (`INCOME_CATEGORIES`/`EXPENSE_CATEGORIES` in `financeSchemas.ts`), enforced per-type via discriminated union. No user-defined `categories` table in Phase 2; the design leaves room to add one later.
 4. **Deletion** — soft delete via `deleted_at`/`updated_at`; deleted rows excluded from retrieval and all calculations. No physical deletes. Formal reversal entries / audit ledger deferred.
 5. **Budget period** — calendar month, `Africa/Nairobi` boundaries, first→last day (leap-year safe).
-6. **Multi-currency display** — per-currency totals only; never combine currencies without an implemented, disclosed conversion. Historical NULL currency preserved as unknown.
+6. **Multi-currency display** — per-currency totals only; never combine currencies without an implemented, disclosed conversion. Historical NULL currency preserved as unknown. **Approved addition:** a clearly-labeled "≈ KES (estimate)" line on the monthly summary, computed from cached market rates (open.er-api.com, refreshed daily, SQLite-cached for offline). Estimates are display-only — they never feed totals, budgets, or any persisted figure, and the card footnote states totals remain per-currency.
 
 ## 8. Phase 2.1 delivery (merged via PR #7, merge commit `8187d65`)
 

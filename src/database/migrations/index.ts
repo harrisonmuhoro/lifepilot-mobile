@@ -6,6 +6,7 @@ import { migration004 } from './004_task_completion_metadata';
 import { migration005 } from './005_budget_envelopes';
 import { migration006 } from './006_savings_targets';
 import { migration007 } from './007_task_due_time';
+import { migration008 } from './008_exchange_rates_cache';
 
 /**
  * List of all database migrations in sequential order.
@@ -19,4 +20,5 @@ export const migrations: Migration[] = [
   migration005,
   migration006,
   migration007,
+  migration008,
 ];
