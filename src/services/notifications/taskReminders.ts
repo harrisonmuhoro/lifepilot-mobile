@@ -110,22 +110,35 @@ export const planReminderSync = (
   return { toSchedule, toCancel };
 };
 
-const ensureChannelAndPermission = async (): Promise<boolean> => {
+interface NotificationAccess {
+  allowed: boolean;
+  channelReady: boolean;
+}
+
+const ensureChannelAndPermission = async (): Promise<NotificationAccess> => {
+  let channelReady = Platform.OS !== 'android';
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
         name: 'Task reminders',
         importance: AndroidImportance.DEFAULT,
       });
+      channelReady = true;
     }
+  } catch (err) {
+    // Expo Go's notification channel manager can throw a native NPE;
+    // reminders still work via the default channel, so continue.
+    logger.warn(TAG, 'Failed to create notification channel', err);
+  }
+  try {
     const existing = await Notifications.getPermissionsAsync();
-    if (existing.granted) return true;
-    if (!existing.canAskAgain) return false;
+    if (existing.granted) return { allowed: true, channelReady };
+    if (!existing.canAskAgain) return { allowed: false, channelReady };
     const requested = await Notifications.requestPermissionsAsync();
-    return requested.granted;
+    return { allowed: requested.granted, channelReady };
   } catch (err) {
     logger.error(TAG, 'Notification permission check failed', err);
-    return false;
+    return { allowed: false, channelReady };
   }
 };
 
@@ -139,8 +152,8 @@ export const reconcileTaskReminders = async (
   tasks: Task[]
 ): Promise<boolean> => {
   try {
-    const allowed = await ensureChannelAndPermission();
-    if (!allowed) return false;
+    const access = await ensureChannelAndPermission();
+    if (!access.allowed) return false;
 
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     const plan = planReminderSync(tasks, scheduled);
@@ -164,7 +177,7 @@ export const reconcileTaskReminders = async (
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           date: trigger,
-          channelId: CHANNEL_ID,
+          ...(access.channelReady ? { channelId: CHANNEL_ID } : {}),
         },
       });
     }
