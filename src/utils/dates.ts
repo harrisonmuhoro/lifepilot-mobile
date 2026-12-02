@@ -173,6 +173,18 @@ export const formatMonthLabel = (month: string): string => {
   return `${FULL_MONTH_LABELS[monthNum - 1]} ${match[1]}`;
 };
 
+const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** "14:30" → "2:30 PM". Returns the input unchanged when malformed. */
+export const formatTime12 = (hhmm: string): string => {
+  const match = TIME_REGEX.exec(hhmm);
+  if (!match) return hhmm;
+  const hours = Number(match[1]);
+  const suffix = hours >= 12 ? 'PM' : 'AM';
+  const h12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${h12}:${match[2]} ${suffix}`;
+};
+
 const MONTH_LABELS = [
   'Jan',
   'Feb',
@@ -213,6 +225,26 @@ export const formatDueDate = (
   const year = Number(match[1]);
   const todayYear = Number(ISO_DATE_REGEX.exec(today)?.[1]);
   return year === todayYear ? `${month} ${day}` : `${month} ${day}, ${year}`;
+};
+
+/**
+ * Current time in Africa/Nairobi as minutes since local midnight.
+ * Used for "is this due time already past today" checks. Device clock
+ * is converted via Intl so the result is correct regardless of the
+ * device's own timezone.
+ */
+export const nairobiMinutesNow = (now: Date = new Date()): number => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: NAIROBI_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const get = (type: string): string =>
+    parts.find((p) => p.type === type)?.value ?? '0';
+  // Intl can emit "24" for midnight in some locales — normalize.
+  const hour = Number(get('hour')) % 24;
+  return hour * 60 + Number(get('minute'));
 };
 
 /**

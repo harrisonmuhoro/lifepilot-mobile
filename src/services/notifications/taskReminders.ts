@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger';
 
 const TAG = 'TaskReminders';
 const CHANNEL_ID = 'task-reminders';
-const REMINDER_HOUR = 9; // 09:00 device-local on the due date
+const REMINDER_HOUR = 9; // fallback 09:00 device-local when no due time
 const IDENTIFIER_PREFIX = 'task-reminder-';
 
 const identifierFor = (taskId: string): string =>
@@ -19,23 +19,28 @@ const taskIdFromIdentifier = (identifier: string): string | null =>
     : null;
 
 /**
- * Builds the local Date for a task's reminder: 09:00 on the due date.
- * If that moment has already passed today, reminders roll to tomorrow
- * 09:00 so an overdue task still nudges the user once.
+ * Builds the local Date for a task's reminder: the due time (HH:MM) on
+ * the due date, or 09:00 when the task has no time. If that moment has
+ * already passed, reminders roll to the next day at the same time so a
+ * missed task still nudges the user once.
  */
 export const reminderTriggerFor = (
   dueDate: string,
+  dueTime?: string | null,
   now: Date = new Date()
 ): Date | null => {
   if (!isValidCalendarDate(dueDate)) return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dueDate);
   if (!match) return null;
+  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(dueTime ?? '');
+  const hour = timeMatch ? Number(timeMatch[1]) : REMINDER_HOUR;
+  const minute = timeMatch ? Number(timeMatch[2]) : 0;
   const trigger = new Date(
     Number(match[1]),
     Number(match[2]) - 1,
     Number(match[3]),
-    REMINDER_HOUR,
-    0,
+    hour,
+    minute,
     0,
     0
   );
@@ -79,7 +84,7 @@ export const planReminderSync = (
   const desired = new Map<string, DesiredReminder>();
   for (const task of tasks) {
     if (task.status !== 'pending' || !task.dueDate) continue;
-    const trigger = reminderTriggerFor(task.dueDate, now);
+    const trigger = reminderTriggerFor(task.dueDate, task.dueTime, now);
     if (trigger) desired.set(task.id, { taskId: task.id, trigger });
   }
 

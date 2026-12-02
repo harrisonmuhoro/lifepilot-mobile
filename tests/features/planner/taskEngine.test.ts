@@ -3,6 +3,7 @@ import { migration001 } from '../../../src/database/migrations/001_initial_schem
 import { migration002 } from '../../../src/database/migrations/002_convert_transaction_amounts_to_minor_units';
 import { migration003 } from '../../../src/database/migrations/003_transaction_currency_integrity';
 import { migration004 } from '../../../src/database/migrations/004_task_completion_metadata';
+import { migration007 } from '../../../src/database/migrations/007_task_due_time';
 import { TaskRepository } from '../../../src/features/planner/taskRepository';
 import {
   TaskService,
@@ -12,7 +13,13 @@ import { createRealSQLiteAdapter } from '../../helpers/sqliteAdapter';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { TaskOutboxPayload } from '../../../src/features/planner/types';
 
-const ALL_MIGRATIONS = [migration001, migration002, migration003, migration004];
+const ALL_MIGRATIONS = [
+  migration001,
+  migration002,
+  migration003,
+  migration004,
+  migration007,
+];
 
 interface OutboxRow {
   id: string;
@@ -132,6 +139,31 @@ describe('Phase 1.1 — Local Task Engine', () => {
       expect(task.description).toBe('details');
       const updated = await service.update(task.id, { description: null });
       expect(updated.description).toBeNull();
+    });
+
+    it('persists and updates dueTime', async () => {
+      const task = await service.create({
+        title: 'Timed',
+        dueDate: '2026-12-10',
+        dueTime: '14:30',
+      });
+      expect(task.dueTime).toBe('14:30');
+      expect((await service.getById(task.id))?.dueTime).toBe('14:30');
+
+      const updated = await service.update(task.id, { dueTime: '09:15' });
+      expect(updated.dueTime).toBe('09:15');
+
+      const cleared = await service.update(task.id, { dueTime: null });
+      expect(cleared.dueTime).toBeNull();
+    });
+
+    it('rejects a due time without a due date and malformed times', async () => {
+      await expect(
+        service.create({ title: 'x', dueTime: '10:00' })
+      ).rejects.toThrow();
+      await expect(
+        service.create({ title: 'x', dueDate: '2026-12-10', dueTime: '9am' })
+      ).rejects.toThrow();
     });
 
     it('rejects updates to missing, deleted and archived tasks', async () => {

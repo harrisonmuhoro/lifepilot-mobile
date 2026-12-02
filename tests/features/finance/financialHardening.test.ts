@@ -92,7 +92,7 @@ describe('Phase 2.8 — Financial engine hardening regression', () => {
       const second = createRealSQLiteAdapter(dbFile);
       // Migrations must be a no-op on the reopened database.
       const version = await runMigrations(second.expoDb, migrations);
-      expect(version).toBe(6);
+      expect(version).toBe(migrations[migrations.length - 1]!.version);
 
       const txService2 = new TransactionService(
         new TransactionRepository(second.expoDb)
