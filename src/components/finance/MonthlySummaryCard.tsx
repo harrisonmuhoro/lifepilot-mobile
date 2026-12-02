@@ -7,6 +7,10 @@ import { Card } from '../common/Card';
 import { LoadingState } from '../common/LoadingState';
 import { formatMinorUnits } from '../../schemas/financeSchemas';
 import { formatMonthLabel } from '../../utils/dates';
+import {
+  kesRateFor,
+  toKesMinorEstimate,
+} from '../../services/rates/exchangeRates';
 import type { MonthlyFinancialSummary } from '../../features/finance/types';
 
 export interface MonthlySummaryCardProps {
@@ -17,6 +21,8 @@ export interface MonthlySummaryCardProps {
   error: string | null;
   onPreviousMonth: () => void;
   onNextMonth: () => void;
+  /** USD-base exchange rates for KES estimates (display only). */
+  exchangeRates?: Record<string, number> | null;
 }
 
 const currencyLabel = (currency: string | null): string => currency ?? '???';
@@ -33,6 +39,7 @@ export const MonthlySummaryCard: React.FC<MonthlySummaryCardProps> = ({
   error,
   onPreviousMonth,
   onNextMonth,
+  exchangeRates = null,
 }) => {
   const { colors, spacing, borderRadius } = useTheme();
 
@@ -125,9 +132,35 @@ export const MonthlySummaryCard: React.FC<MonthlySummaryCardProps> = ({
                   Net cash flow:{' '}
                   {formatMinorUnits(group.netCashFlowMinor, label)}
                 </Text>
+                {group.currency !== null &&
+                  group.currency !== 'KES' &&
+                  exchangeRates &&
+                  (() => {
+                    const rate = kesRateFor(group.currency, exchangeRates);
+                    if (rate === null) return null;
+                    return (
+                      <Text variant="caption" color="muted">
+                        ≈{' '}
+                        {formatMinorUnits(
+                          toKesMinorEstimate(group.netCashFlowMinor, rate),
+                          'KES'
+                        )}{' '}
+                        KES (estimate)
+                      </Text>
+                    );
+                  })()}
               </View>
             );
           })}
+          {exchangeRates &&
+            summary.currencies.some(
+              (g) => g.currency !== null && g.currency !== 'KES'
+            ) && (
+              <Text variant="caption" color="muted" style={{ marginTop: 4 }}>
+                KES figures are estimates from market exchange rates — totals
+                above remain per-currency and are never combined.
+              </Text>
+            )}
         </View>
       )}
     </Card>
