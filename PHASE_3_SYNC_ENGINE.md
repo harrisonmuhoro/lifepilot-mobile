@@ -11,20 +11,20 @@
 
 ### Already implemented (verified in code + tests)
 
-| Area | Evidence |
-|---|---|
-| Outbox table | `sync_outbox` (migration 001): `id, entity_type, entity_id, operation, payload, client_timestamp, attempts, status, error, created_at, updated_at`; indexes on `(status, client_timestamp)` and `(entity_type, entity_id)` |
-| Outbox repository | `src/database/repositories/syncOutboxRepository.ts` — `enqueue`, `getPending` (pending+failed, `attempts < 5`, ordered by `client_timestamp`), `updateStatus`, `removeCompleted`, `countPending`, `resetOrphanedInProgress` (5-minute stale-lease recovery) |
-| Atomic local write + outbox | All five entity repositories (`taskRepository`, `transactionRepository`, `budgetRepository`, `savingsTargetRepository`, `savingsContributionRepository`) enqueue inside `withTransaction`; rollback proven by real-SQLite tests |
-| Outbox event coverage | entity_types: `task`, `transaction`, `budget`, `savings_target`, `savings_contribution`; ops `CREATE\|UPDATE\|DELETE`; payloads are versioned envelopes (`{version:1, entity, <entity>}`) with full camelCase snapshots |
-| Soft-delete sync semantics | `deleted_at` preserved in payloads; DELETE ops emitted; idempotent deletes do not duplicate events |
-| Sync cursor table | `sync_cursor` exists (migration 001) — **nothing reads or writes it** |
-| Sync UI state | `src/stores/syncStore.ts` — status/pendingCount/lastSyncedAt — **nothing calls it** |
-| API client | `src/services/api/apiClient.ts` — axios instance, Bearer token from `secureStorage`, 15 s timeout, `ApiError` normalization (network/401/403/404/422/5xx) |
-| API types (aspirational) | `apiTypes.ts` defines `SyncPushOperation`, `SyncPushPayload`, `SyncPushConflict`, `SyncPullResponse` — **shapes only, no callers** |
-| Endpoint constants | `apiEndpoints.ts` lists `/sync/pull`, `/sync/push`, `/sync/status`, `/auth/*`, `/finance/*`, `/planner/*` — **no implementation calls them except auth login/register** |
-| Auth | `authStore` + `secureStorage` (token/refresh/demo-mode persistence); login/register screens call `POST /auth/login` `/auth/register` — fail gracefully without backend |
-| Config | `Config.apiUrl` (`EXPO_PUBLIC_API_URL`, default `http://10.0.2.2:8000/api/v1`), `enableOfflineSync` flag exists but is unused |
+| Area                        | Evidence                                                                                                                                                                                                                                                    |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outbox table                | `sync_outbox` (migration 001): `id, entity_type, entity_id, operation, payload, client_timestamp, attempts, status, error, created_at, updated_at`; indexes on `(status, client_timestamp)` and `(entity_type, entity_id)`                                  |
+| Outbox repository           | `src/database/repositories/syncOutboxRepository.ts` — `enqueue`, `getPending` (pending+failed, `attempts < 5`, ordered by `client_timestamp`), `updateStatus`, `removeCompleted`, `countPending`, `resetOrphanedInProgress` (5-minute stale-lease recovery) |
+| Atomic local write + outbox | All five entity repositories (`taskRepository`, `transactionRepository`, `budgetRepository`, `savingsTargetRepository`, `savingsContributionRepository`) enqueue inside `withTransaction`; rollback proven by real-SQLite tests                             |
+| Outbox event coverage       | entity_types: `task`, `transaction`, `budget`, `savings_target`, `savings_contribution`; ops `CREATE\|UPDATE\|DELETE`; payloads are versioned envelopes (`{version:1, entity, <entity>}`) with full camelCase snapshots                                     |
+| Soft-delete sync semantics  | `deleted_at` preserved in payloads; DELETE ops emitted; idempotent deletes do not duplicate events                                                                                                                                                          |
+| Sync cursor table           | `sync_cursor` exists (migration 001) — **nothing reads or writes it**                                                                                                                                                                                       |
+| Sync UI state               | `src/stores/syncStore.ts` — status/pendingCount/lastSyncedAt — **nothing calls it**                                                                                                                                                                         |
+| API client                  | `src/services/api/apiClient.ts` — axios instance, Bearer token from `secureStorage`, 15 s timeout, `ApiError` normalization (network/401/403/404/422/5xx)                                                                                                   |
+| API types (aspirational)    | `apiTypes.ts` defines `SyncPushOperation`, `SyncPushPayload`, `SyncPushConflict`, `SyncPullResponse` — **shapes only, no callers**                                                                                                                          |
+| Endpoint constants          | `apiEndpoints.ts` lists `/sync/pull`, `/sync/push`, `/sync/status`, `/auth/*`, `/finance/*`, `/planner/*` — **no implementation calls them except auth login/register**                                                                                     |
+| Auth                        | `authStore` + `secureStorage` (token/refresh/demo-mode persistence); login/register screens call `POST /auth/login` `/auth/register` — fail gracefully without backend                                                                                      |
+| Config                      | `Config.apiUrl` (`EXPO_PUBLIC_API_URL`, default `http://10.0.2.2:8000/api/v1`), `enableOfflineSync` flag exists but is unused                                                                                                                               |
 
 ### Partially implemented
 
@@ -56,15 +56,15 @@ AI assistant, habits engine, goals, recurring-task engine, real-time/WebSocket, 
 
 ## 2. Synchronization contract — current state vs. required
 
-| Contract area | Current state | Gap |
-|---|---|---|
-| Outbox lifecycle | `pending`→(nothing)→`synced`/removed; orphan recovery exists | No processor; `synced`/`removeCompleted` never invoked; no retryable-vs-permanent split |
-| Idempotency | Outbox row `id` is a UUID — usable as `client_mutation_id`; payloads are full snapshots | No dedupe contract; no local `version` for optimistic concurrency |
-| Conflict policy | Nothing exists | Entirely undefined — per-entity rules needed (see §6) |
-| Incremental pull | `sync_cursor` table exists, unused; `SyncPullResponse{cursor, hasMore, entities}` type exists | No cursor semantics, no writer, no invalid-cursor recovery |
-| Offline behavior | Strong — all reads/writes local; outbox writes atomic | Sync absence does not degrade local use (already true) |
-| Security/tenancy | Bearer token attach + secure storage | No `user_id` locally; no server authz (server absent); no logout data-isolation policy; no token refresh |
-| Scope boundary | Outbox covers tasks + 4 finance entity types | Vision doc listed only `tasks`+`transactions` server-side — see decision D2 |
+| Contract area    | Current state                                                                                 | Gap                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Outbox lifecycle | `pending`→(nothing)→`synced`/removed; orphan recovery exists                                  | No processor; `synced`/`removeCompleted` never invoked; no retryable-vs-permanent split                  |
+| Idempotency      | Outbox row `id` is a UUID — usable as `client_mutation_id`; payloads are full snapshots       | No dedupe contract; no local `version` for optimistic concurrency                                        |
+| Conflict policy  | Nothing exists                                                                                | Entirely undefined — per-entity rules needed (see §6)                                                    |
+| Incremental pull | `sync_cursor` table exists, unused; `SyncPullResponse{cursor, hasMore, entities}` type exists | No cursor semantics, no writer, no invalid-cursor recovery                                               |
+| Offline behavior | Strong — all reads/writes local; outbox writes atomic                                         | Sync absence does not degrade local use (already true)                                                   |
+| Security/tenancy | Bearer token attach + secure storage                                                          | No `user_id` locally; no server authz (server absent); no logout data-isolation policy; no token refresh |
+| Scope boundary   | Outbox covers tasks + 4 finance entity types                                                  | Vision doc listed only `tasks`+`transactions` server-side — see decision D2                              |
 
 ## 3. Risks
 
@@ -76,15 +76,15 @@ AI assistant, habits engine, goals, recurring-task engine, real-time/WebSocket, 
 
 ## 4. Proposed Phase 3 increments (dependency-ordered)
 
-| # | Increment | Depends on | Notes |
-|---|---|---|---|
-| 3.1 | Backend scaffold + sync API contract — Laravel app, `users/devices` + entity tables with `user_id`+`version`, `POST /sync/push`, `GET /sync/pull`, Sanctum auth | Repo-location decision | Blocks everything |
-| 3.2 | Auth hardening (mobile) — token refresh interceptor, 401 handling, logout policy | 3.1 | Mobile-only |
-| 3.3 | Outbox processor (push) — drain `getPending`, in_progress→synced/failed transitions, dead-letter after N attempts, `client_mutation_id` = outbox id | 3.1, 3.2 | Core deliverable |
-| 3.4 | Incremental pull — cursor storage in `sync_cursor`, tombstone application, invalid-cursor recovery | 3.1 | Needs server cursor contract |
-| 3.5 | Conflict handling — version check per entity, resolution rules per §6 | 3.3 | Policy-dependent |
-| 3.6 | Multi-device + recovery — foreground triggers (AppState resume, post-mutation debounce), optional background fetch, restart recovery | 3.3–3.5 | `expo-task-manager` likely needed |
-| 3.7 | Security/reliability testing — tenancy isolation, expiry, offline matrix | all | |
+| #   | Increment                                                                                                                                                       | Depends on             | Notes                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------- |
+| 3.1 | Backend scaffold + sync API contract — Laravel app, `users/devices` + entity tables with `user_id`+`version`, `POST /sync/push`, `GET /sync/pull`, Sanctum auth | Repo-location decision | Blocks everything                 |
+| 3.2 | Auth hardening (mobile) — token refresh interceptor, 401 handling, logout policy                                                                                | 3.1                    | Mobile-only                       |
+| 3.3 | Outbox processor (push) — drain `getPending`, in_progress→synced/failed transitions, dead-letter after N attempts, `client_mutation_id` = outbox id             | 3.1, 3.2               | Core deliverable                  |
+| 3.4 | Incremental pull — cursor storage in `sync_cursor`, tombstone application, invalid-cursor recovery                                                              | 3.1                    | Needs server cursor contract      |
+| 3.5 | Conflict handling — version check per entity, resolution rules per §6                                                                                           | 3.3                    | Policy-dependent                  |
+| 3.6 | Multi-device + recovery — foreground triggers (AppState resume, post-mutation debounce), optional background fetch, restart recovery                            | 3.3–3.5                | `expo-task-manager` likely needed |
+| 3.7 | Security/reliability testing — tenancy isolation, expiry, offline matrix                                                                                        | all                    |                                   |
 
 ## 5. Verification plan
 
@@ -141,11 +141,11 @@ Each decision below states the question, the recommended default, and the precis
 - **Preserved integrity rules (non-negotiable, already enforced locally and must hold post-sync):** integer minor units only; per-currency isolation — never sum currencies; currency `NULL` = unknown, preserved not coerced; soft-delete only; savings contribution lifecycle (no contributions to completed/archived targets); budget overspend is display-only, never blocking.
 - **Proposed rule set (recommended default):**
   1. Same version-check push contract as D3.
-  2. **Edit-vs-edit on money records:** server rejects the stale-version write with `409` + current server record. **No silent LWW on financial data.** The client surfaces a conflict state ("changed on another device") and requires explicit user choice: *keep my version* (re-push with fresh version — an edit, not a blind overwrite) or *use server version* (discard local pending op, adopt server record).
+  2. **Edit-vs-edit on money records:** server rejects the stale-version write with `409` + current server record. **No silent LWW on financial data.** The client surfaces a conflict state ("changed on another device") and requires explicit user choice: _keep my version_ (re-push with fresh version — an edit, not a blind overwrite) or _use server version_ (discard local pending op, adopt server record).
   3. **Edit-vs-delete:** tombstone wins. A pending local edit or contribution on a remotely-deleted entity is rejected and dropped with a notice — local code already forbids mutating deleted rows, so this is consistent.
   4. **Delete semantics:** deletes are tombstones (soft-delete payloads already carry `deleted_at`); a remote delete propagates as `deleted_at` locally — never a hard delete of synced rows.
   5. **Reversal/void model:** explicitly deferred — in-place edit remains the model; an audit/event-sourced ledger is a later-phase decision, not Phase 3.
-- **Open sub-question for approval:** whether *contributions* (append-only by nature) should ever be editable post-sync — recommendation: contributions are create/delete only; no UPDATE op for `savings_contribution` after first sync.
+- **Open sub-question for approval:** whether _contributions_ (append-only by nature) should ever be editable post-sync — recommendation: contributions are create/delete only; no UPDATE op for `savings_contribution` after first sync.
 
 ### D5 — Local `version` column
 
