@@ -76,15 +76,15 @@ AI assistant, habits engine, goals, recurring-task engine, real-time/WebSocket, 
 
 ## 4. Proposed Phase 3 increments (dependency-ordered)
 
-| #   | Increment                                                                                                                                                       | Depends on             | Notes                             |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------- |
-| 3.1 | Backend scaffold + sync API contract — Laravel app, `users/devices` + entity tables with `user_id`+`version`, `POST /sync/push`, `GET /sync/pull`, Sanctum auth | Repo-location decision | Blocks everything                 |
-| 3.2 | Auth hardening (mobile) — token refresh interceptor, 401 handling, logout policy                                                                                | 3.1                    | Mobile-only                       |
-| 3.3 | Outbox processor (push) — drain `getPending`, in_progress→synced/failed transitions, dead-letter after N attempts, `client_mutation_id` = outbox id             | 3.1, 3.2               | Core deliverable                  |
-| 3.4 | Incremental pull — cursor storage in `sync_cursor`, tombstone application, invalid-cursor recovery                                                              | 3.1                    | Needs server cursor contract      |
-| 3.5 | Conflict handling — version check per entity, resolution rules per §6                                                                                           | 3.3                    | Policy-dependent                  |
-| 3.6 | Multi-device + recovery — foreground triggers (AppState resume, post-mutation debounce), optional background fetch, restart recovery                            | 3.3–3.5                | `expo-task-manager` likely needed |
-| 3.7 | Security/reliability testing — tenancy isolation, expiry, offline matrix                                                                                        | all                    |                                   |
+| #   | Increment                                                                                                                                                                                                                                              | Depends on  | Notes                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ---------------------------- |
+| 3.1 | Backend scaffold + sync API contract — Laravel app in new `lifepilot-api` repo, `users/devices` + `tasks`/`transactions` tables with server-controlled `revision`, `POST /sync/push`, `GET /sync/pull`, token auth (expiry/rotation/revocation per D6) | D1 approved | Blocks everything            |
+| 3.2 | Auth hardening (mobile) — token lifecycle per D6, 401→renew→retry interceptor, logout confirmation + wipe per D7                                                                                                                                       | 3.1         | Mobile-only                  |
+| 3.3 | Outbox processor (push) — drain `getPending` for `task`/`transaction` only (budget/savings events deferred per D2), in_progress→synced/failed transitions, dead-letter after N attempts, `client_mutation_id` = outbox id                              | 3.1, 3.2    | Core deliverable             |
+| 3.4 | Incremental pull — cursor storage in `sync_cursor`, tombstone application, invalid-cursor recovery                                                                                                                                                     | 3.1         | Needs server cursor contract |
+| 3.5 | Conflict handling — server-controlled revisions, atomic stale-write checks, explicit financial conflict UI per D3/D4                                                                                                                                   | 3.3         | Policy-dependent             |
+| 3.6 | Multi-device + recovery — foreground triggers only per D8 (AppState resume, post-mutation debounce), restart recovery                                                                                                                                  | 3.3–3.5     | No background fetch          |
+| 3.7 | Security/reliability testing — tenancy isolation, expiry, offline matrix                                                                                                                                                                               | all         |                              |
 
 ## 5. Verification plan
 
@@ -106,73 +106,64 @@ AI assistant, habits engine, goals, recurring-task engine, real-time/WebSocket, 
 - Financial record integrity and currency separation.
 - Tombstone propagation and deletion recovery.
 
-## 6. Decisions requiring product-owner approval
+## 6. Decisions — APPROVED with amendments (product owner, this session)
 
-Each decision below states the question, the recommended default, and the precise rule the spec will encode. Nothing here is implemented until approved.
+The product owner approved D2–D8 with the following amendments. D1 (backend location) is approved in principle — a new `lifepilot-api` repo will be created; scaffolding proceeds locally until the remote exists.
 
-### D1 — Laravel backend location
+### D1 — Laravel backend location — APPROVED
 
-- **Question:** Where does the Laravel API live?
-- **Options:** (a) new dedicated repo (e.g. `lifepilot-api`), (b) subdirectory/monorepo in `lifepilot-mobile`.
-- **Recommended default:** (a) separate repo — keeps the mobile repo deployable-independent and lets API versioning evolve separately.
-- **Blocking note:** increment 3.1 is not actionable until a repo name/location is confirmed. Required input: the target repo URL or confirmation to create `lifepilot-api`.
+Separate repo `lifepilot-api` (new). Mobile repo stays deployable-independent.
 
-### D2 — Sync scope: finance entity types
+### D2 — Sync scope — APPROVED WITH AMENDMENT
 
-- **Question:** The vision doc's server model lists only `tasks` + `transactions`, but the outbox already emits events for five entity types: `task`, `transaction`, `budget`, `savings_target`, `savings_contribution`. Approve the expansion explicitly?
-- **Recommended default:** **Yes — sync all five.** Backend schema gets five entity tables (+ `sync_cursors`, `devices`). Excluding budget/savings would orphan local data users can already create.
-- **Consequence if declined:** outbox writes for the excluded types must be suppressed or marked permanently unsyncable — extra work and silent data divergence.
+**Phase 3 syncs tasks and transactions only.** Budget envelopes, savings targets, and savings contributions are **deferred** — their outbox events remain local-only and must not be pushed in Phase 3 (they will be marked unsyncable/deferred in the outbox processor). Server schema covers `tasks` + `transactions` only (+ `sync_cursors`, `devices`, `users`).
 
-### D3 — Task conflict policy (needs precise tie-break)
+### D3 — Task conflict policy — APPROVED WITH AMENDMENT
 
-- **Question:** Tasks are editable on multiple devices. What happens when two devices edit the same task, or one edits while another deletes it?
-- **Proposed rule set (recommended default):**
-  1. Every synced entity carries a monotonically increasing `version` (local migration D5; server increments on every accepted write).
-  2. Push ops carry `{entity, version, payload}`. Server accepts an op only if `client.version == server.version`; otherwise returns `409` + the current server record.
-  3. **Tie-break:** version comparison only — never wall-clock `updated_at` (clock skew across devices makes timestamps unreliable). If versions are equal, the write is a no-op (idempotent replay).
-  4. **Task edit-vs-edit:** server keeps the higher-version state; the losing client's op is acknowledged-as-superseded (not retried); the winning record reaches the loser via incremental pull and overwrites local state.
-  5. **Task edit-vs-delete:** tombstone wins. If either side deleted the entity, the entity stays deleted; a pending local edit on a remotely-deleted entity is dropped with a surfaced notice.
-  6. **Client behavior on superseded op:** apply the server record locally, bump local `version`, clear the outbox item as `synced` with a `superseded` marker — never retry, never resurrect.
-- **Explicitly rejected:** silent last-write-wins by timestamp; silent merge of field-level changes (tasks have few fields; whole-record LWW by version is sufficient and predictable).
+No ambiguous client/server version tie-breaks. The spec must define, before implementation:
 
-### D4 — Financial edit semantics and conflict behavior
+- **Server-controlled revisions** — the server owns the authoritative `revision` counter per entity; clients never invent or guess revisions.
+- **Atomic stale-write checks** — the server validates the client's expected revision inside the same DB transaction as the write (no check-then-write race).
+- **Stable idempotency key** — every push operation carries a unique `client_mutation_id` (the outbox row id); the server dedupes on it so retries cannot double-apply.
+- Edit-vs-edit: stale revision → `409` + current server record; loser op acknowledged-as-superseded, never retried; winner reaches the loser via pull.
+- Edit-vs-delete: tombstone wins; pending local edit on a remotely-deleted task is dropped with a surfaced notice.
+- Client on superseded op: apply server record, update local revision, clear outbox item — never resurrect.
 
-- **Question:** Transactions are edited in place today. Confirm this stays, and define conflict/delete behavior while preserving financial integrity rules.
-- **Preserved integrity rules (non-negotiable, already enforced locally and must hold post-sync):** integer minor units only; per-currency isolation — never sum currencies; currency `NULL` = unknown, preserved not coerced; soft-delete only; savings contribution lifecycle (no contributions to completed/archived targets); budget overspend is display-only, never blocking.
-- **Proposed rule set (recommended default):**
-  1. Same version-check push contract as D3.
-  2. **Edit-vs-edit on money records:** server rejects the stale-version write with `409` + current server record. **No silent LWW on financial data.** The client surfaces a conflict state ("changed on another device") and requires explicit user choice: _keep my version_ (re-push with fresh version — an edit, not a blind overwrite) or _use server version_ (discard local pending op, adopt server record).
-  3. **Edit-vs-delete:** tombstone wins. A pending local edit or contribution on a remotely-deleted entity is rejected and dropped with a notice — local code already forbids mutating deleted rows, so this is consistent.
-  4. **Delete semantics:** deletes are tombstones (soft-delete payloads already carry `deleted_at`); a remote delete propagates as `deleted_at` locally — never a hard delete of synced rows.
-  5. **Reversal/void model:** explicitly deferred — in-place edit remains the model; an audit/event-sourced ledger is a later-phase decision, not Phase 3.
-- **Open sub-question for approval:** whether _contributions_ (append-only by nature) should ever be editable post-sync — recommendation: contributions are create/delete only; no UPDATE op for `savings_contribution` after first sync.
+### D4 — Financial edit semantics — APPROVED WITH AMENDMENT
 
-### D5 — Local `version` column
+- In-place edit retained; **explicit financial conflict resolution; no silent last-write-wins** — stale-revision writes get `409` + server record, and the user must choose (keep mine → re-push with fresh expected revision; use server's → discard local op).
+- Integrity rules preserved: integer minor units; per-currency isolation; `NULL` currency = unknown; soft-delete only.
+- Edit-vs-delete: tombstone wins.
+- Reversal/void model deferred to a later phase.
+- **Sub-question resolved by scope cut:** contributions are out of Phase 3 scope entirely (see D2); the read-only-after-sync rule is revisited when savings sync is added.
 
-- **Question:** Add `version INTEGER NOT NULL DEFAULT 1` to synced entity tables?
-- **Recommended default:** Yes — migration 009+, backfill existing rows to `1`; server starts all synced entities at `1` and increments per accepted write. Required for D3/D4 conflict detection.
+### D5 — Local `version`/revision column — APPROVED WITH AMENDMENT
 
-### D6 — Auth scheme
+Migration adds a revision column to `tasks` and `transactions` only (not budgets/savings — deferred scope). Backfill = 1; server revisions start at 1 and increment per accepted write. The client sends its last-known server revision as the expected revision for stale-write checks.
 
-- **Recommended default:** Laravel Sanctum personal-access tokens (first-party mobile). Requires: token refresh endpoint, 401→refresh→retry interceptor, expiry handling, and a defined logout policy (see D7).
+### D6 — Auth scheme — APPROVED WITH AMENDMENT
 
-### D7 — Logout / account-switch data policy (must be explicit, not discretionary)
+Token-based auth approved, but the spec must define **explicitly**:
 
-- **Question:** On logout or account switch, what happens to local domain data (tasks, transactions, budgets, savings) and pending outbox events?
-- **Options:**
-  - (a) **Wipe** — delete all domain rows + outbox + sync cursor for the departing account.
-  - (b) **Isolated retain** — keep data under a `user_id` namespace for re-login.
-  - (c) **Hybrid** — wipe synced data but retain pending outbox ops for later push (risks cross-account leakage).
-- **Recommended default:** **(a) Wipe.** Rationale: the local schema has no `user_id` columns today, so safe retention (b) requires a tenancy migration across all entity tables — disproportionate for Phase 3. Wipe is simple, predictable, and prevents any cross-account data mixing. Pending unsynced changes are lost on logout — this must be surfaced in the logout confirmation UI ("unsynced changes will be lost"). Demo mode is unaffected (local-only, no account).
-- **Blocking note:** this is a destructive policy — requires explicit approval; cannot be left to implementation discretion.
+- Token expiry (TTL).
+- Renewal/rotation behavior — Sanctum does **not** provide refresh-token semantics by default; either implement refresh tokens as first-class server+client artifacts or define re-login-on-expiry. Do not assume either works without specifying.
+- Revocation (logout, password change, admin revoke).
+- 401 handling on mobile: single retry after renewal, then forced re-auth — never silent data loss.
 
-### D7a — Session/data boundary detail
+### D7 — Logout / account-switch data policy — APPROVED WITH AMENDMENT
 
-- **Recommended default:** logout also clears `secureStorage` tokens, `sync_cursor`, and resets `syncStore`; re-login starts with empty local tables + full pull resync. No data from account A may be visible to account B at any point.
+**No silent wipe.** Logout must:
 
-### D8 — Background sync
+1. Detect pending (unsynced) outbox items and synced-data presence.
+2. Show an explicit confirmation dialog stating exactly what will happen — including "N unsynced changes will be lost" when the outbox is non-empty.
+3. Only after explicit user confirmation, wipe domain rows + outbox + `sync_cursor` + tokens + `syncStore` state for the departing account.
+4. Re-login starts with empty local tables + full pull resync; account B never sees account A data.
 
-- **Recommended default:** Foreground triggers only for 3.6 — sync on app launch, AppState resume, connectivity restore, and debounced post-mutation. Defer `expo-task-manager`/`expo-background-fetch`; platform background execution is unreliable anyway and foreground coverage satisfies the offline-first model.
+Demo mode is unaffected (local-only, no account).
+
+### D8 — Background sync — APPROVED
+
+Foreground-only: sync on app launch, AppState resume, connectivity restore, and debounced post-mutation. `expo-task-manager`/background fetch deferred to a later phase.
 
 ## 7. Documentation discrepancies found
 
@@ -183,6 +174,6 @@ Each decision below states the question, the recommended default, and the precis
 
 ## 8. Conclusion
 
-**READY FOR PHASE 3 SPECIFICATION — NOT READY FOR IMPLEMENTATION.**
+**READY FOR PHASE 3 IMPLEMENTATION — decisions D1–D8 approved with amendments (§6).**
 
-The local foundation (atomic outbox, versioned payloads, API client, auth storage) is solid and well-tested. The server contract, conflict policy, cursor semantics, and auth-refresh behavior are all undefined, and no Laravel backend exists. Implementation can begin only after decisions D1–D8 are made and increment 3.1 (backend scaffold + API contract) is approved.
+Remaining prerequisite: the `lifepilot-api` repo must exist (created locally first, pushed to GitHub once the remote is made). Increment 3.1 (backend scaffold + sync API contract) is the first actionable step once the repo is in place.
