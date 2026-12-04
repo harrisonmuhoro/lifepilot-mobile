@@ -1,6 +1,6 @@
 # Phase 3 — Synchronization Engine: Reconciliation & Readiness Audit
 
-**Status:** Audit complete — awaiting product-owner decisions before implementation spec.
+**Status:** Audit complete — decisions D1–D8 approved with amendments (§6); implementation spec at `PHASE_3_SYNC_SPEC.md`; API repo plan at `PHASE_3_API_REPO_PLAN.md`.
 **Baseline inspected:** `main` @ `645a33e` (post-merge of due-time + KES-estimate work). Working tree clean; no open Phase 3 PRs.
 **Depends on:** Phase 1 + Phase 2 code-complete (device acceptance verification still outstanding — does not block spec work).
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 3 · vision: `PHASE_3_SYNC_VISION.md`
@@ -170,10 +170,10 @@ Foreground-only: sync on app launch, AppState resume, connectivity restore, and 
 - `PHASE_3_SYNC_VISION.md` gate says "Phase 1 + Phase 2 complete" — code is merged but formal closure awaits device acceptance (recorded in Phase 1/2 closure reports). Not a blocker for spec work; status wording should be corrected when phases formally close.
 - `apiTypes.ts` sync shapes are unverified aspirations — treat as draft, not contract.
 - `PHASE_3_SYNC_VISION.md` §4 lists only `tasks`/`transactions` server tables — conflicts with the five entity types the outbox already emits (decision D2).
-- Roadmap Phase 3 has no spec file — this document is the audit input for `PHASE_3_SYNC_ENGINE.md` once decisions land.
+- Roadmap Phase 3 spec now exists — `PHASE_3_SYNC_SPEC.md` (supersedes this audit as the implementation contract).
 
 ## 8. Conclusion
 
 **READY FOR PHASE 3 IMPLEMENTATION — decisions D1–D8 approved with amendments (§6).**
 
-Remaining prerequisite: the `lifepilot-api` repo must exist (created locally first, pushed to GitHub once the remote is made). Increment 3.1 (backend scaffold + sync API contract) is the first actionable step once the repo is in place.
+The `lifepilot-api` repo exists locally (one commit + uncommitted Phase 3 work); a remote is still TBD (see `PHASE_3_API_REPO_PLAN.md` §7). Increments 3.1–3.6 have first-pass implementations in both working trees, uncommitted and verified by the §13 test plan in the spec — awaiting review/commit authorization, not awaiting design.
