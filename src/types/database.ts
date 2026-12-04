@@ -37,10 +37,7 @@ export interface SyncCursorRecord {
 }
 
 export type SyncConflictStatus = 'pending' | 'resolved';
-export type SyncConflictResolution =
-  | 'keep_mine'
-  | 'use_server'
-  | 'dismissed';
+export type SyncConflictResolution = 'keep_mine' | 'use_server' | 'dismissed';
 
 /**
  * A push/pull conflict awaiting explicit user resolution (D3/D4 — no
