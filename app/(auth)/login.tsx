@@ -23,7 +23,11 @@ import { Button } from '../../src/components/common/Button';
 import { Card } from '../../src/components/common/Card';
 import { FormInput } from '../../src/components/forms/FormInput';
 import { useTheme } from '../../src/hooks/useTheme';
-import { useAuthStore } from '../../src/stores/authStore';
+import {
+  AccountSwitchConfirmationRequired,
+  useAuthStore,
+} from '../../src/stores/authStore';
+import { promptAccountSwitchConfirmation } from '../../src/utils/accountSwitchPrompt';
 import { loginSchema, LoginFormData } from '../../src/schemas/authSchemas';
 import { apiClient } from '../../src/services/api/apiClient';
 import { ApiEndpoints } from '../../src/services/api/apiEndpoints';
@@ -53,7 +57,10 @@ export default function LoginScreen() {
     },
   });
 
-  const onSubmit = async (data: LoginFormData) => {
+  const onSubmit = async (
+    data: LoginFormData,
+    confirmAccountSwitch = false
+  ) => {
     setErrorMsg(null);
     try {
       // Attempt real backend authentication via API client
@@ -68,9 +75,18 @@ export default function LoginScreen() {
       );
 
       const { user, access_token, refresh_token } = response.data;
-      await login(access_token, toUserProfile(user), refresh_token);
+      await login(access_token, toUserProfile(user), refresh_token, {
+        confirmAccountSwitch,
+      });
       router.replace('/(tabs)');
     } catch (err) {
+      if (err instanceof AccountSwitchConfirmationRequired) {
+        promptAccountSwitchConfirmation(
+          err.summary,
+          () => void onSubmit(data, true)
+        );
+        return;
+      }
       const msg =
         err instanceof Error
           ? err.message
@@ -203,7 +219,7 @@ export default function LoginScreen() {
 
           <Button
             title="Sign In (Production API)"
-            onPress={() => handleSubmit(onSubmit)()}
+            onPress={() => handleSubmit((data) => onSubmit(data))()}
             loading={isSubmitting}
             style={{ marginTop: spacing.sm }}
           />

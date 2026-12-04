@@ -172,8 +172,14 @@ export class SyncEngine {
         return result;
       }
 
-      const pending = await outbox.countUnsynced();
+      // Badge counts only ops the engine will actually push; deferred
+      // local-only rows (budget/savings) get their own counter (D2).
+      const [pending, localOnly] = await Promise.all([
+        outbox.countSyncablePending(),
+        outbox.countDeferredPending(),
+      ]);
       useSyncStore.getState().setPendingCount(pending);
+      useSyncStore.getState().setLocalOnlyCount(localOnly);
       useSyncStore.getState().setLastSyncedAt(new Date().toISOString());
       await useConflictStore.getState().refresh();
       return result;

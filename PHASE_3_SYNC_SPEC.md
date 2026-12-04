@@ -1,7 +1,7 @@
 # Phase 3 — Synchronization Engine: Implementation Spec
 
-**Status:** Implementation-ready draft — resolves the three pre-coding requirements from the Phase 3 readiness audit (`PHASE_3_SYNC_ENGINE.md` §6–§8) under the approved D1–D8 amendments. A first-pass implementation exists in both working trees (uncommitted); this spec is the contract it is verified against.
-**Backend repo:** `D:\lifepilot\lifepilot-api` (Laravel 13 + Sanctum, MySQL) — local scaffold, remote TBD.
+**Status:** Implementation-ready draft — resolves the three pre-coding requirements from the Phase 3 readiness audit (`PHASE_3_SYNC_ENGINE.md` §6–§8) under the approved D1–D8 amendments. First-pass implementations are committed on `feature/phase-3-sync` in both repos — mobile PR #15, API PR #1 (separate review gates); this spec is the contract they are verified against.
+**Backend repo:** `D:\wamp64\www\lifepilot\lifepilot-api` (Laravel 13 + Sanctum, MySQL dev / sqlite tests) — remote: private `https://github.com/harrisonmuhoro/lifepilot-api` (created 2026-12-04). Setup details: `PHASE_3_API_REPO_PLAN.md`.
 **Scope:** tasks + transactions only. Budgets, savings targets, and savings contributions remain local-only (outbox events for them are never pushed in Phase 3).
 
 ---
@@ -179,7 +179,8 @@ All entity queries scoped `WHERE user_id = ?` from the authenticated token.
 - **Mobile repo** (`lifepilot-mobile`) owns all local persistence, the outbox, the sync engine, conflict UI, and auth-token handling. It is independently deployable and fully functional with sync disabled (`Config.enableOfflineSync`).
 - **API repo** (`lifepilot-api`, separate Laravel app — see `PHASE_3_API_REPO_PLAN.md`) owns server state, revisions, idempotency records, the change log, and token lifecycle. The only contract between the repos is the HTTP API in §1–§4; there is no shared schema package in Phase 3.
 - **Out-of-scope entities (D2):** `SyncOutboxRepository.getPendingPushOps` selects only `entity_type IN ('task','transaction')`. Budget, savings-target, and savings-contribution outbox rows remain `pending` locally — they are **never transmitted, never dead-lettered, and never silently discarded**. They still count toward `countUnsynced()` so the D7 logout warning covers them. When their phase arrives, the entity type is added to the whitelist and the server schema together.
-- Deferred rows keep `attempts < 5` indefinitely; if outbox growth becomes a concern, a dedicated `deferred` status can be added without changing the push contract.
+- Deferred rows keep `pending` indefinitely; if outbox growth becomes a concern, a dedicated `deferred` status can be added without changing the push contract.
+- **UI distinction (no schema change):** `countSyncablePending()` drives the "waiting to sync" badge; `countDeferredPending()` drives a separate "local-only" label; `countUnsynced()` (all non-terminal rows) is used only for data-loss warnings so deferred rows are always included in what logout/account-switch would destroy.
 
 ## 10. Foreground sync orchestration (D8)
 
@@ -250,18 +251,18 @@ Phase 3 is complete when **all** of the following hold:
 
 ## 15. Implementation increments (dependency-ordered)
 
-| #   | Increment                                                                                                                                                                | Depends on            | Status                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------ |
-| 3.1 | `lifepilot-api` scaffold: Laravel 13 + Sanctum, users/refresh_tokens/tasks/transactions/sync_operations/sync_events, `POST /auth/*`, `POST /sync/push`, `GET /sync/pull` | D1–D6 spec (this doc) | Implemented locally, uncommitted; remote TBD                       |
-| 3.2 | Mobile auth hardening: refresh interceptor, 401→retry→re-auth, logout confirmation + wipe, account-switch detection                                                      | 3.1                   | Implemented, uncommitted                                           |
-| 3.3 | Push processor: outbox drain (task/transaction only), result application, dead-letter                                                                                    | 3.1, 3.2              | Implemented, uncommitted                                           |
-| 3.4 | Pull processor: cursor, change application, tombstones, invalid-cursor resync                                                                                            | 3.3                   | Implemented, uncommitted                                           |
-| 3.5 | Conflict handling: `sync_conflicts` records + explicit resolution UI                                                                                                     | 3.3, 3.4              | Engine + store implemented; UI surface in profile tab, uncommitted |
-| 3.6 | Multi-device triggers & recovery: launch/resume/connectivity/debounced mutation sync                                                                                     | 3.3–3.5               | Implemented, uncommitted                                           |
+| #   | Increment                                                                                                                                                                | Depends on            | Status                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | ---------------------------------------------------- |
+| 3.1 | `lifepilot-api` scaffold: Laravel 13 + Sanctum, users/refresh_tokens/tasks/transactions/sync_operations/sync_events, `POST /auth/*`, `POST /sync/push`, `GET /sync/pull` | D1–D6 spec (this doc) | Implemented — API PR #1 open (`lifepilot-api`)       |
+| 3.2 | Mobile auth hardening: refresh interceptor, 401→retry→re-auth, logout confirmation + wipe, account-switch detection                                                      | 3.1                   | Implemented — mobile PR #15 open                     |
+| 3.3 | Push processor: outbox drain (task/transaction only), result application, dead-letter                                                                                    | 3.1, 3.2              | Implemented — mobile PR #15 open                     |
+| 3.4 | Pull processor: cursor, change application, tombstones, invalid-cursor resync                                                                                            | 3.3                   | Implemented — mobile PR #15 open                     |
+| 3.5 | Conflict handling: `sync_conflicts` records + explicit resolution UI                                                                                                     | 3.3, 3.4              | Engine + store + profile-tab UI — mobile PR #15 open |
+| 3.6 | Multi-device triggers & recovery: launch/resume/connectivity/debounced mutation sync                                                                                     | 3.3–3.5               | Implemented — mobile PR #15 open                     |
 
 ## 16. Unresolved decisions (product-owner input required)
 
-1. **API repo remote** — `lifepilot-api` exists locally with one commit; the GitHub remote URL and visibility are undecided (D1 approved the repo, not the remote).
+1. ~~**API repo remote**~~ — resolved: private repo `https://github.com/harrisonmuhoro/lifepilot-api` created 2026-12-04; Phase 3 work on `feature/phase-3-sync`, PR #1 open (separate review gate from mobile PR #15).
 2. **Token TTLs** — spec proposes access 15 min / refresh 30 days rotating with family revocation; confirm or adjust.
 3. **Deferred-type outbox status** — keep deferred entities as `pending` forever (§9) or introduce an explicit `deferred` status now.
 4. **Conflict UI placement/copy** — conflicts currently surface on the profile tab; confirm that's the intended UX surface.

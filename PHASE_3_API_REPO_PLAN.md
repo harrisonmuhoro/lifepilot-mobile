@@ -20,7 +20,7 @@
 - Laravel `^13.17`, PHP `^8.3`, `laravel/sanctum ^4.0` (`composer.json`).
 - `.env`: `APP_ENV=local`, `APP_URL=http://localhost:8000`, `DB_CONNECTION=mysql`.
 - `phpunit.xml`: tests run on `sqlite` `:memory:` — no MySQL needed for CI/local tests.
-- Git: one commit (`Initial commit: Laravel 13 + Sanctum sync API scaffold`), plus uncommitted Phase 3 work (SyncController/AuthController changes, `SyncApiTest.php`, pint formatting).
+- Git: `master` has the initial scaffold commit; Phase 3 work (SyncController/AuthController changes, `SyncApiTest.php`, pint formatting, Boost config) is committed on `feature/phase-3-sync` — PR #1 open against `master`. Working tree clean.
 - Structure already present: `app/Models/{User,Task,Transaction,SyncOperation,SyncEvent,RefreshToken}.php`, `app/Services/SyncService.php`, `app/Http/Controllers/{AuthController,SyncController}.php`, migrations for users/cache/jobs/personal_access_tokens/sync tables, `routes/api.php` with `v1` prefix.
 
 ## 3. Required environment & configuration
@@ -72,7 +72,7 @@ Conventions to keep: Form Requests for push validation, API Resources or plain a
 ## 5. Setup steps (fresh clone → running)
 
 ```sh
-git clone <remote-url> lifepilot-api   # once remote exists
+git clone https://github.com/harrisonmuhoro/lifepilot-api.git   # private — auth required
 cd lifepilot-api
 composer install
 cp .env.example .env

@@ -216,4 +216,32 @@ export class SyncOutboxRepository {
     );
     return result?.count ?? 0;
   }
+
+  /**
+   * Non-terminal outbox rows the Phase 3 engine will actually push
+   * (task/transaction only, per D2). Drives the "waiting to sync" badge —
+   * deferred types must not inflate it.
+   */
+  async countSyncablePending(): Promise<number> {
+    const result = await this.db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) as count FROM sync_outbox
+       WHERE status IN ('pending', 'in_progress', 'failed')
+         AND entity_type IN ('task', 'transaction');`
+    );
+    return result?.count ?? 0;
+  }
+
+  /**
+   * Non-terminal outbox rows for entity types deferred out of Phase 3
+   * (budget, savings_target, savings_contribution). Local-only: never
+   * pushed, never dead-lettered, but still counted in loss warnings.
+   */
+  async countDeferredPending(): Promise<number> {
+    const result = await this.db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) as count FROM sync_outbox
+       WHERE status IN ('pending', 'in_progress', 'failed')
+         AND entity_type NOT IN ('task', 'transaction');`
+    );
+    return result?.count ?? 0;
+  }
 }

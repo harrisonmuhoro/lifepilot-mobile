@@ -24,7 +24,11 @@ import { Button } from '../../src/components/common/Button';
 import { Card } from '../../src/components/common/Card';
 import { FormInput } from '../../src/components/forms/FormInput';
 import { useTheme } from '../../src/hooks/useTheme';
-import { useAuthStore } from '../../src/stores/authStore';
+import {
+  AccountSwitchConfirmationRequired,
+  useAuthStore,
+} from '../../src/stores/authStore';
+import { promptAccountSwitchConfirmation } from '../../src/utils/accountSwitchPrompt';
 import {
   registerSchema,
   RegisterFormData,
@@ -61,7 +65,10 @@ export default function RegisterScreen() {
     },
   });
 
-  const onSubmit = async (data: RegisterFormData) => {
+  const onSubmit = async (
+    data: RegisterFormData,
+    confirmAccountSwitch = false
+  ) => {
     setErrorMsg(null);
     try {
       const deviceId = await secureStorage.getDeviceId();
@@ -77,9 +84,18 @@ export default function RegisterScreen() {
       );
 
       const { user, access_token, refresh_token } = response.data;
-      await login(access_token, toUserProfile(user), refresh_token);
+      await login(access_token, toUserProfile(user), refresh_token, {
+        confirmAccountSwitch,
+      });
       router.replace('/(tabs)');
     } catch (err) {
+      if (err instanceof AccountSwitchConfirmationRequired) {
+        promptAccountSwitchConfirmation(
+          err.summary,
+          () => void onSubmit(data, true)
+        );
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : 'Registration server unreachable';
       setErrorMsg(
@@ -261,7 +277,7 @@ export default function RegisterScreen() {
 
           <Button
             title="Create Account (Production API)"
-            onPress={() => handleSubmit(onSubmit)()}
+            onPress={() => handleSubmit((data) => onSubmit(data))()}
             loading={isSubmitting}
             style={{ marginTop: spacing.sm }}
           />

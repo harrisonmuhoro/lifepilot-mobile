@@ -31,39 +31,21 @@ import { useSyncStore } from '../../src/stores/syncStore';
 import { useConflictStore } from '../../src/stores/conflictStore';
 import { ThemeMode } from '../../src/types/theme';
 import { SyncConflictRecord } from '../../src/types/database';
-import { SyncOutboxRepository } from '../../src/database/repositories/syncOutboxRepository';
-import { getDatabase } from '../../src/database/sqlite';
 import {
   resolveSyncConflict,
   syncNow,
 } from '../../src/services/sync/syncEngine';
-import { wipeLocalAccountData } from '../../src/services/sync/localData';
+import {
+  getLocalDataSummary,
+  localDataLossWarning,
+  wipeLocalAccountData,
+} from '../../src/services/sync/localData';
 import { apiClient } from '../../src/services/api/apiClient';
 import { ApiEndpoints } from '../../src/services/api/apiEndpoints';
 import { secureStorage } from '../../src/services/storage/secureStorage';
 import { logger } from '../../src/utils/logger';
 
 const TAG = 'ProfileScreen';
-
-/** Count of rows in user-owned domain tables (for the logout warning). */
-const countLocalDomainRows = async (): Promise<number> => {
-  const db = await getDatabase();
-  const tables = [
-    'tasks',
-    'transactions',
-    'budgets',
-    'savings_targets',
-    'savings_contributions',
-  ];
-  let total = 0;
-  for (const table of tables) {
-    const row = await db.getFirstAsync<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM ${table};`
-    );
-    total += row?.count ?? 0;
-  }
-  return total;
-};
 
 /** Short human label for a conflict's entity snapshot, if available. */
 const conflictLabel = (conflict: SyncConflictRecord): string => {
@@ -107,6 +89,7 @@ export default function ProfileScreen() {
   const { user, logout, isDemoMode } = useAuthStore();
   const syncStatus = useSyncStore((s) => s.status);
   const pendingCount = useSyncStore((s) => s.pendingCount);
+  const localOnlyCount = useSyncStore((s) => s.localOnlyCount);
   const lastSyncedAt = useSyncStore((s) => s.lastSyncedAt);
   const conflicts = useConflictStore((s) => s.conflicts);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -170,32 +153,21 @@ export default function ProfileScreen() {
    */
   const handleSignOut = useCallback(async () => {
     try {
-      const db = await getDatabase();
-      const outbox = new SyncOutboxRepository(db);
-      const unsynced = await outbox.countUnsynced();
-      const localRows = await countLocalDomainRows();
+      const summary = await getLocalDataSummary();
 
-      if (unsynced === 0 && localRows === 0) {
+      if (summary.unsyncedTotal === 0 && summary.domainRows === 0) {
         await performLogout();
         return;
       }
 
-      const lossLine =
-        unsynced > 0
-          ? `${unsynced} unsynced change${unsynced === 1 ? '' : 's'} will be lost.\n\n`
-          : '';
-      Alert.alert(
-        'Sign out',
-        `${lossLine}All local LifePilot data (${localRows} item${localRows === 1 ? '' : 's'}) will be permanently removed from this device. This cannot be undone.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Sign out',
-            style: 'destructive',
-            onPress: () => void performLogout(),
-          },
-        ]
-      );
+      Alert.alert('Sign out', localDataLossWarning(summary), [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign out',
+          style: 'destructive',
+          onPress: () => void performLogout(),
+        },
+      ]);
     } catch (err) {
       logger.error(TAG, 'Failed to prepare logout', err);
       Alert.alert('Sign out', 'Could not inspect local data. Try again.');
@@ -283,6 +255,7 @@ export default function ProfileScreen() {
                     : lastSyncedAt
                       ? `Last synced ${new Date(lastSyncedAt).toLocaleString()}`
                       : 'Not synced yet'}
+                  {localOnlyCount > 0 ? ` · ${localOnlyCount} local-only` : ''}
                 </Text>
               </View>
               <TouchableOpacity

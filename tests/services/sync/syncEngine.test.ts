@@ -12,6 +12,7 @@ import type {
 import type { SyncApi } from '../../../src/services/sync/syncApi';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useConflictStore } from '../../../src/stores/conflictStore';
+import { useSyncStore } from '../../../src/stores/syncStore';
 import { createRealSQLiteAdapter } from '../../helpers/sqliteAdapter';
 
 // conflictStore.refresh() resolves getDatabase() — point it at the test DB.
@@ -601,5 +602,65 @@ describe('SyncEngine (Phase 3)', () => {
       "SELECT * FROM sync_cursor WHERE entity_type = '__global__';"
     );
     expect(cursor?.last_cursor).toBe('9');
+  });
+
+  it('never pushes deferred entity types and reports them as local-only (D2)', async () => {
+    await outbox.enqueue({
+      entityType: 'budget',
+      entityId: 'budget-1',
+      operation: 'UPDATE',
+      payload: { version: 1, entity: 'budget', budget: {} },
+    });
+    await outbox.enqueue({
+      entityType: 'savings_contribution',
+      entityId: 'contrib-1',
+      operation: 'CREATE',
+      payload: { version: 1, entity: 'savings_contribution' },
+    });
+
+    const result = await engine.syncNow();
+
+    // Pull still runs; push is skipped entirely — deferred rows are
+    // never transmitted, never dead-lettered, never discarded.
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(pullMock).toHaveBeenCalled();
+    expect(result.pulled).toBe(0);
+    expect(outboxRows()).toHaveLength(2);
+    expect(outboxRows().every((r) => r.status === 'pending')).toBe(true);
+
+    // Badge distinguishes "waiting to sync" from "local-only".
+    expect(useSyncStore.getState().pendingCount).toBe(0);
+    expect(useSyncStore.getState().localOnlyCount).toBe(2);
+  });
+
+  it('counts syncable and deferred pending rows separately', async () => {
+    await insertTask(TASK_ID, { revision: 0 });
+    const op = await outbox.enqueue({
+      entityType: 'task',
+      entityId: TASK_ID,
+      operation: 'CREATE',
+      payload: taskPayload(),
+    });
+    await outbox.enqueue({
+      entityType: 'budget',
+      entityId: 'budget-1',
+      operation: 'UPDATE',
+      payload: {},
+    });
+    pushMock.mockResolvedValueOnce({
+      results: [
+        {
+          client_mutation_id: op.id,
+          status: 'applied',
+          entity: serverTask({ revision: 1 }),
+        },
+      ],
+      server_time: NOW,
+    });
+
+    await engine.syncNow();
+
+    expect(useSyncStore.getState().pendingCount).toBe(0); // task pushed
+    expect(useSyncStore.getState().localOnlyCount).toBe(1); // budget remains
   });
 });

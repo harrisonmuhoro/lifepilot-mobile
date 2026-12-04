@@ -108,7 +108,7 @@ AI assistant, habits engine, goals, recurring-task engine, real-time/WebSocket, 
 
 ## 6. Decisions — APPROVED with amendments (product owner, this session)
 
-The product owner approved D2–D8 with the following amendments. D1 (backend location) is approved in principle — a new `lifepilot-api` repo will be created; scaffolding proceeds locally until the remote exists.
+The product owner approved D2–D8 with the following amendments. D1 (backend location) is approved — the `lifepilot-api` repo now exists (private remote created 2026-12-04; see `PHASE_3_API_REPO_PLAN.md`).
 
 ### D1 — Laravel backend location — APPROVED
 
@@ -176,4 +176,4 @@ Foreground-only: sync on app launch, AppState resume, connectivity restore, and 
 
 **READY FOR PHASE 3 IMPLEMENTATION — decisions D1–D8 approved with amendments (§6).**
 
-The `lifepilot-api` repo exists locally (one commit + uncommitted Phase 3 work); a remote is still TBD (see `PHASE_3_API_REPO_PLAN.md` §7). Increments 3.1–3.6 have first-pass implementations in both working trees, uncommitted and verified by the §13 test plan in the spec — awaiting review/commit authorization, not awaiting design.
+The `lifepilot-api` repo exists at `D:\wamp64\www\lifepilot\lifepilot-api` with remote `https://github.com/harrisonmuhoro/lifepilot-api` (private, created 2026-12-04). Phase 3 work is committed on `feature/phase-3-sync` in both repos — mobile PR #15 and API PR #1 are open as **separate review gates** (see `PHASE_3_API_REPO_PLAN.md`). Implementations are verified by the §13 test plan in the spec — awaiting PR review and on-device checks, not awaiting design.
