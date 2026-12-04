@@ -140,6 +140,25 @@ export class SyncOutboxRepository {
     }
   }
 
+  /**
+   * Terminal failure for ops that can never succeed (e.g. the local
+   * entity row is gone). Sets attempts to the retry cap so getPending
+   * variants exclude it permanently — the dead-letter state surfaced
+   * in sync UI per spec §1.5.
+   */
+  async markDeadLetter(id: string, errorMessage: string): Promise<void> {
+    const now = new Date().toISOString();
+    await this.db.runAsync(
+      `UPDATE sync_outbox
+       SET status = 'failed',
+           attempts = 5,
+           error = ?,
+           updated_at = ?
+       WHERE id = ?;`,
+      [errorMessage, now, id]
+    );
+  }
+
   async removeCompleted(id: string): Promise<void> {
     await this.db.runAsync('DELETE FROM sync_outbox WHERE id = ?;', [id]);
   }
@@ -147,6 +166,53 @@ export class SyncOutboxRepository {
   async countPending(): Promise<number> {
     const result = await this.db.getFirstAsync<{ count: number }>(
       "SELECT COUNT(*) as count FROM sync_outbox WHERE status = 'pending';"
+    );
+    return result?.count ?? 0;
+  }
+
+  /**
+   * Phase 3 push drain (spec §1.2, §7.1): only server-synced entity types,
+   * strictly in insertion (rowid) order so per-entity operation sequences
+   * are preserved. Deferred types (budget, savings_*) are never selected.
+   */
+  async getPendingPushOps(limit = 500): Promise<SyncOutboxRecord[]> {
+    await this.resetOrphanedInProgress();
+
+    return this.db.getAllAsync<SyncOutboxRecord>(
+      `SELECT * FROM sync_outbox
+       WHERE status IN ('pending', 'failed') AND attempts < 5
+         AND entity_type IN ('task', 'transaction')
+       ORDER BY rowid ASC
+       LIMIT ?;`,
+      [limit]
+    );
+  }
+
+  /**
+   * Entity ids of one type that still have unsynced outbox work. The pull
+   * applier uses this to avoid overwriting local state that a pending
+   * push op is about to supersede (the push will surface any real
+   * conflict explicitly instead).
+   */
+  async getPendingEntityIds(entityType: string): Promise<Set<string>> {
+    const rows = await this.db.getAllAsync<{ entity_id: string }>(
+      `SELECT DISTINCT entity_id FROM sync_outbox
+       WHERE entity_type = ?
+         AND status IN ('pending', 'in_progress', 'failed')
+         AND attempts < 5;`,
+      [entityType]
+    );
+    return new Set(rows.map((r) => r.entity_id));
+  }
+
+  /**
+   * Every non-terminal outbox row regardless of entity type — used by the
+   * logout confirmation (D7) so deferred-type local data is counted too.
+   */
+  async countUnsynced(): Promise<number> {
+    const result = await this.db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) as count FROM sync_outbox
+       WHERE status IN ('pending', 'in_progress', 'failed');`
     );
     return result?.count ?? 0;
   }

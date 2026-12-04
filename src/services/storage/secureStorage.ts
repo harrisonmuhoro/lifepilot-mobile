@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { logger } from '../../utils/logger';
+import { generateUUID } from '../../utils/uuid';
 
 const TAG = 'SecureStorage';
 
@@ -8,6 +9,8 @@ export const StorageKeys = {
   REFRESH_TOKEN: 'lifepilot_refresh_token',
   USER_DATA: 'lifepilot_user_data',
   DEMO_MODE: 'lifepilot_demo_mode',
+  DEVICE_ID: 'lifepilot_device_id',
+  ACCOUNT_ID: 'lifepilot_account_id',
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];
@@ -100,6 +103,33 @@ export class SecureStorageService {
     } else {
       await this.removeItem(StorageKeys.DEMO_MODE);
     }
+  }
+
+  /**
+   * Stable per-install device identifier sent with auth/refresh requests
+   * (spec §4). Generated once and persisted.
+   */
+  async getDeviceId(): Promise<string> {
+    const existing = await this.getItem(StorageKeys.DEVICE_ID);
+    if (existing) {
+      return existing;
+    }
+    const id = generateUUID();
+    await this.setItem(StorageKeys.DEVICE_ID, id);
+    return id;
+  }
+
+  /** Server user id of the account that owns the local dataset (D7). */
+  async getAccountId(): Promise<string | null> {
+    return this.getItem(StorageKeys.ACCOUNT_ID);
+  }
+
+  async setAccountId(accountId: string): Promise<void> {
+    return this.setItem(StorageKeys.ACCOUNT_ID, accountId);
+  }
+
+  async clearAccountId(): Promise<void> {
+    return this.removeItem(StorageKeys.ACCOUNT_ID);
   }
 
   async clearAuthTokens(): Promise<void> {

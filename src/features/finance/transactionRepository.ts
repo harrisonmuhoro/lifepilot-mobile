@@ -88,8 +88,8 @@ export class TransactionRepository {
       await this.db.runAsync(
         `INSERT INTO transactions (
           id, amount_minor, type, category, description, date,
-          currency, synced, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          currency, synced, revision, created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           transaction.id,
           transaction.amountMinor,
@@ -98,6 +98,7 @@ export class TransactionRepository {
           transaction.description,
           transaction.date,
           transaction.currency,
+          0,
           0,
           transaction.createdAt,
           transaction.updatedAt,

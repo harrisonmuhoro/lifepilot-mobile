@@ -14,6 +14,7 @@ import type {
 import { todayInNairobi } from '../utils/dates';
 import { logger } from '../utils/logger';
 import { reconcileTaskReminders } from '../services/notifications/taskReminders';
+import { scheduleSync } from '../services/sync/syncEngine';
 
 const TAG = 'PlannerStore';
 
@@ -101,6 +102,9 @@ export const usePlannerStore = create<PlannerState>((set, get) => {
       // Best-effort: failures are logged inside loadDashboard and must
       // never fail the mutation that already persisted.
       void get().loadDashboard();
+      // Phase 3: debounce a foreground sync after every persisted
+      // mutation (D8 — no background fetch).
+      scheduleSync();
       return result;
     } finally {
       set({ isMutating: false });

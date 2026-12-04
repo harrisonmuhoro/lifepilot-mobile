@@ -100,8 +100,8 @@ export class TaskRepository {
       await this.db.runAsync(
         `INSERT INTO tasks (
           id, title, description, status, priority, due_date, due_time,
-          completed_at, synced, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          completed_at, synced, revision, created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           task.id,
           task.title,
@@ -111,6 +111,7 @@ export class TaskRepository {
           task.dueDate,
           task.dueTime,
           task.completedAt,
+          0,
           0,
           task.createdAt,
           task.updatedAt,

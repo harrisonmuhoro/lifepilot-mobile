@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { secureStorage } from '../services/storage/secureStorage';
 import { UserProfile } from '../services/api/apiTypes';
+import { wipeLocalAccountData } from '../services/sync/localData';
+import { useSyncStore } from './syncStore';
+import { useConflictStore } from './conflictStore';
 import { logger } from '../utils/logger';
 
 const TAG = 'AuthStore';
@@ -31,6 +34,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: async (token: string, user: UserProfile, refreshToken?: string) => {
     try {
+      // Account switch (D7): a different server user id means the local
+      // dataset belongs to someone else — never mix accounts. The prior
+      // session should already have been wiped via confirmed logout;
+      // this covers forced re-auth (expired refresh) into another account.
+      const previousAccountId = await secureStorage.getAccountId();
+      const newAccountId = user.id;
+      if (previousAccountId && previousAccountId !== newAccountId) {
+        logger.warn(
+          TAG,
+          'Account switch detected — wiping previous local data'
+        );
+        await wipeLocalAccountData();
+      }
+      await secureStorage.setAccountId(newAccountId);
+
       await secureStorage.setDemoMode(false);
       await secureStorage.setAuthToken(token);
       if (refreshToken) {
@@ -86,6 +104,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: async () => {
     try {
       await secureStorage.clearAuthTokens();
+      // Sync/conflict UI state belongs to the departing session.
+      useSyncStore.getState().setSyncStatus('idle');
+      useSyncStore.getState().setPendingCount(0);
+      useConflictStore.getState().reset();
       set({
         user: null,
         token: null,

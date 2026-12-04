@@ -4,6 +4,7 @@ import { migration002 } from '../../../src/database/migrations/002_convert_trans
 import { migration003 } from '../../../src/database/migrations/003_transaction_currency_integrity';
 import { migration004 } from '../../../src/database/migrations/004_task_completion_metadata';
 import { migration005 } from '../../../src/database/migrations/005_budget_envelopes';
+import { migration009 } from '../../../src/database/migrations/009_sync_engine_phase3';
 import { BudgetRepository } from '../../../src/features/finance/budgetRepository';
 import {
   BudgetService,
@@ -25,6 +26,7 @@ const ALL_MIGRATIONS = [
   migration003,
   migration004,
   migration005,
+  migration009,
 ];
 
 const MONTH = '2026-12';

@@ -31,7 +31,11 @@ import {
 } from '../../src/schemas/authSchemas';
 import { apiClient } from '../../src/services/api/apiClient';
 import { ApiEndpoints } from '../../src/services/api/apiEndpoints';
-import { LoginResponse } from '../../src/services/api/apiTypes';
+import {
+  AuthSessionResponse,
+  toUserProfile,
+} from '../../src/services/api/apiTypes';
+import { secureStorage } from '../../src/services/storage/secureStorage';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -60,18 +64,20 @@ export default function RegisterScreen() {
   const onSubmit = async (data: RegisterFormData) => {
     setErrorMsg(null);
     try {
-      const response = await apiClient.post<LoginResponse>(
+      const deviceId = await secureStorage.getDeviceId();
+      const response = await apiClient.post<AuthSessionResponse>(
         ApiEndpoints.auth.register,
         {
           name: data.name,
           email: data.email,
           password: data.password,
           password_confirmation: data.passwordConfirmation,
+          device_id: deviceId,
         }
       );
 
-      const { user, tokens } = response.data;
-      await login(tokens.accessToken, user, tokens.refreshToken);
+      const { user, access_token, refresh_token } = response.data;
+      await login(access_token, toUserProfile(user), refresh_token);
       router.replace('/(tabs)');
     } catch (err) {
       const msg =
