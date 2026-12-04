@@ -34,6 +34,8 @@ export interface TaskRow {
   due_time: string | null;
   completed_at: string | null;
   synced: number;
+  /** Last server-issued revision (0 = never synced). Server-owned. */
+  revision: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

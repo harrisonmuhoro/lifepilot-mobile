@@ -1,6 +1,6 @@
 # Phase 3 — Synchronization Engine: Reconciliation & Readiness Audit
 
-**Status:** Audit complete — awaiting product-owner decisions before implementation spec.
+**Status:** Audit complete — decisions D1–D8 approved with amendments (§6); implementation spec at `PHASE_3_SYNC_SPEC.md`; API repo plan at `PHASE_3_API_REPO_PLAN.md`.
 **Baseline inspected:** `main` @ `645a33e` (post-merge of due-time + KES-estimate work). Working tree clean; no open Phase 3 PRs.
 **Depends on:** Phase 1 + Phase 2 code-complete (device acceptance verification still outstanding — does not block spec work).
 **Roadmap ref:** `LIFEPILOT_PRODUCT_ROADMAP.md` → Phase 3 · vision: `PHASE_3_SYNC_VISION.md`
@@ -108,7 +108,7 @@ AI assistant, habits engine, goals, recurring-task engine, real-time/WebSocket, 
 
 ## 6. Decisions — APPROVED with amendments (product owner, this session)
 
-The product owner approved D2–D8 with the following amendments. D1 (backend location) is approved in principle — a new `lifepilot-api` repo will be created; scaffolding proceeds locally until the remote exists.
+The product owner approved D2–D8 with the following amendments. D1 (backend location) is approved — the `lifepilot-api` repo now exists (private remote created 2026-12-04; see `PHASE_3_API_REPO_PLAN.md`).
 
 ### D1 — Laravel backend location — APPROVED
 
@@ -170,10 +170,10 @@ Foreground-only: sync on app launch, AppState resume, connectivity restore, and 
 - `PHASE_3_SYNC_VISION.md` gate says "Phase 1 + Phase 2 complete" — code is merged but formal closure awaits device acceptance (recorded in Phase 1/2 closure reports). Not a blocker for spec work; status wording should be corrected when phases formally close.
 - `apiTypes.ts` sync shapes are unverified aspirations — treat as draft, not contract.
 - `PHASE_3_SYNC_VISION.md` §4 lists only `tasks`/`transactions` server tables — conflicts with the five entity types the outbox already emits (decision D2).
-- Roadmap Phase 3 has no spec file — this document is the audit input for `PHASE_3_SYNC_ENGINE.md` once decisions land.
+- Roadmap Phase 3 spec now exists — `PHASE_3_SYNC_SPEC.md` (supersedes this audit as the implementation contract).
 
 ## 8. Conclusion
 
 **READY FOR PHASE 3 IMPLEMENTATION — decisions D1–D8 approved with amendments (§6).**
 
-Remaining prerequisite: the `lifepilot-api` repo must exist (created locally first, pushed to GitHub once the remote is made). Increment 3.1 (backend scaffold + sync API contract) is the first actionable step once the repo is in place.
+The `lifepilot-api` repo exists at `D:\wamp64\www\lifepilot\lifepilot-api` with remote `https://github.com/harrisonmuhoro/lifepilot-api` (private, created 2026-12-04). Phase 3 work is committed on `feature/phase-3-sync` in both repos — mobile PR #15 and API PR #1 are open as **separate review gates** (see `PHASE_3_API_REPO_PLAN.md`). Implementations are verified by the §13 test plan in the spec — awaiting PR review and on-device checks, not awaiting design.

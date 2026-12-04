@@ -40,6 +40,7 @@ import type {
 } from '../schemas/financeSchemas';
 import { currentMonthInNairobi, isValidMonth } from '../utils/dates';
 import { ensureExchangeRates } from '../services/rates/exchangeRates';
+import { scheduleSync } from '../services/sync/syncEngine';
 import { logger } from '../utils/logger';
 
 const TAG = 'FinanceStore';
@@ -348,6 +349,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         void loadBudgetsFor(get().summaryMonth);
       }
       void refreshDerivedAfterMutation();
+      // Phase 3: transaction mutations are sync-scoped — debounce a
+      // foreground sync (D8). Budget/savings mutations have their own
+      // mutate path and are deferred scope (D2).
+      scheduleSync();
       return result;
     } finally {
       set({ isMutating: false });

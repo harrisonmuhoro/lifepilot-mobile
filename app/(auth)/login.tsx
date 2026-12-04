@@ -23,11 +23,19 @@ import { Button } from '../../src/components/common/Button';
 import { Card } from '../../src/components/common/Card';
 import { FormInput } from '../../src/components/forms/FormInput';
 import { useTheme } from '../../src/hooks/useTheme';
-import { useAuthStore } from '../../src/stores/authStore';
+import {
+  AccountSwitchConfirmationRequired,
+  useAuthStore,
+} from '../../src/stores/authStore';
+import { promptAccountSwitchConfirmation } from '../../src/utils/accountSwitchPrompt';
 import { loginSchema, LoginFormData } from '../../src/schemas/authSchemas';
 import { apiClient } from '../../src/services/api/apiClient';
 import { ApiEndpoints } from '../../src/services/api/apiEndpoints';
-import { LoginResponse } from '../../src/services/api/apiTypes';
+import {
+  AuthSessionResponse,
+  toUserProfile,
+} from '../../src/services/api/apiTypes';
+import { secureStorage } from '../../src/services/storage/secureStorage';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -49,22 +57,36 @@ export default function LoginScreen() {
     },
   });
 
-  const onSubmit = async (data: LoginFormData) => {
+  const onSubmit = async (
+    data: LoginFormData,
+    confirmAccountSwitch = false
+  ) => {
     setErrorMsg(null);
     try {
       // Attempt real backend authentication via API client
-      const response = await apiClient.post<LoginResponse>(
+      const deviceId = await secureStorage.getDeviceId();
+      const response = await apiClient.post<AuthSessionResponse>(
         ApiEndpoints.auth.login,
         {
           email: data.email,
           password: data.password,
+          device_id: deviceId,
         }
       );
 
-      const { user, tokens } = response.data;
-      await login(tokens.accessToken, user, tokens.refreshToken);
+      const { user, access_token, refresh_token } = response.data;
+      await login(access_token, toUserProfile(user), refresh_token, {
+        confirmAccountSwitch,
+      });
       router.replace('/(tabs)');
     } catch (err) {
+      if (err instanceof AccountSwitchConfirmationRequired) {
+        promptAccountSwitchConfirmation(
+          err.summary,
+          () => void onSubmit(data, true)
+        );
+        return;
+      }
       const msg =
         err instanceof Error
           ? err.message
@@ -197,7 +219,7 @@ export default function LoginScreen() {
 
           <Button
             title="Sign In (Production API)"
-            onPress={() => handleSubmit(onSubmit)()}
+            onPress={() => handleSubmit((data) => onSubmit(data))()}
             loading={isSubmitting}
             style={{ marginTop: spacing.sm }}
           />

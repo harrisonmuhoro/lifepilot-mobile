@@ -4,6 +4,7 @@ import { migration002 } from '../../../src/database/migrations/002_convert_trans
 import { migration003 } from '../../../src/database/migrations/003_transaction_currency_integrity';
 import { migration004 } from '../../../src/database/migrations/004_task_completion_metadata';
 import { migration007 } from '../../../src/database/migrations/007_task_due_time';
+import { migration009 } from '../../../src/database/migrations/009_sync_engine_phase3';
 import { TaskRepository } from '../../../src/features/planner/taskRepository';
 import {
   TaskService,
@@ -19,6 +20,7 @@ const ALL_MIGRATIONS = [
   migration003,
   migration004,
   migration007,
+  migration009,
 ];
 
 interface OutboxRow {

@@ -3,13 +3,20 @@ import { migration001 } from '../../../src/database/migrations/001_initial_schem
 import { migration002 } from '../../../src/database/migrations/002_convert_transaction_amounts_to_minor_units';
 import { migration003 } from '../../../src/database/migrations/003_transaction_currency_integrity';
 import { migration004 } from '../../../src/database/migrations/004_task_completion_metadata';
+import { migration009 } from '../../../src/database/migrations/009_sync_engine_phase3';
 import { TransactionRepository } from '../../../src/features/finance/transactionRepository';
 import { TransactionService } from '../../../src/features/finance/transactionService';
 import { createRealSQLiteAdapter } from '../../helpers/sqliteAdapter';
 import { currentMonthInNairobi } from '../../../src/utils/dates';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-const ALL_MIGRATIONS = [migration001, migration002, migration003, migration004];
+const ALL_MIGRATIONS = [
+  migration001,
+  migration002,
+  migration003,
+  migration004,
+  migration009,
+];
 
 const MONTH = '2026-12';
 

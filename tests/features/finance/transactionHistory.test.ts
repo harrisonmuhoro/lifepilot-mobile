@@ -5,6 +5,7 @@ import { migration003 } from '../../../src/database/migrations/003_transaction_c
 import { migration004 } from '../../../src/database/migrations/004_task_completion_metadata';
 import { migration005 } from '../../../src/database/migrations/005_budget_envelopes';
 import { migration006 } from '../../../src/database/migrations/006_savings_targets';
+import { migration009 } from '../../../src/database/migrations/009_sync_engine_phase3';
 import { TransactionRepository } from '../../../src/features/finance/transactionRepository';
 import { TransactionService } from '../../../src/features/finance/transactionService';
 import { createRealSQLiteAdapter } from '../../helpers/sqliteAdapter';
@@ -23,6 +24,7 @@ const ALL_MIGRATIONS = [
   migration004,
   migration005,
   migration006,
+  migration009,
 ];
 
 const expense = (over: Record<string, unknown> = {}) => ({
