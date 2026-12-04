@@ -663,4 +663,47 @@ describe('SyncEngine (Phase 3)', () => {
     expect(useSyncStore.getState().pendingCount).toBe(0); // task pushed
     expect(useSyncStore.getState().localOnlyCount).toBe(1); // budget remains
   });
+
+  it('paginates pull changes beyond the 500-per-page server limit', async () => {
+    await insertTask(TASK_ID, { revision: 1, synced: 1 });
+
+    // 520 changes (revisions 2..521 — local starts at 1) exceeding
+    // PULL_PAGE_SIZE, so the engine must follow has_more pages.
+    const page = (
+      startRevision: number,
+      count: number,
+      cursor: string,
+      hasMore: boolean
+    ) => ({
+      cursor,
+      has_more: hasMore,
+      changes: Array.from({ length: count }, (_, i) => {
+        const revision = startRevision + i;
+        return {
+          seq: revision,
+          entity_type: 'task' as const,
+          entity_id: TASK_ID,
+          revision,
+          operation: 'UPDATE' as const,
+          entity: serverTask({ revision, title: `rev-${revision}` }),
+        };
+      }),
+      server_time: NOW,
+    });
+
+    pullMock
+      .mockResolvedValueOnce(page(2, 500, '501', true))
+      .mockResolvedValueOnce(page(502, 20, '521', false));
+
+    const result = await engine.syncNow();
+
+    expect(pullMock).toHaveBeenCalledTimes(2);
+    expect(pullMock.mock.calls[0]![1]).toBe(500); // limit param
+    expect(result.pulled).toBe(520);
+    expect((await taskRow(TASK_ID))?.revision).toBe(521);
+    const cursor = await expoDb.getFirstAsync<{ last_cursor: string }>(
+      "SELECT * FROM sync_cursor WHERE entity_type = '__global__';"
+    );
+    expect(cursor?.last_cursor).toBe('521');
+  });
 });

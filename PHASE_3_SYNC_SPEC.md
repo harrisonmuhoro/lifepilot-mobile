@@ -231,8 +231,8 @@ Triggers, all gated by `isAuthenticated && !isDemoMode && Config.enableOfflineSy
 
 **Known gaps (acceptance-blocking before release, not before spec approval):**
 
-- Pull pagination verified across pages but not at >500-change scale.
-- Logout warning dialog has no automated test.
+- ~~Pull pagination >500 changes~~ — covered: `syncEngine.test.ts` "paginates pull changes beyond the 500-per-page server limit" (520 changes across 2 pages).
+- ~~Logout warning dialog automation~~ — covered: `tests/components/profileLogout.test.tsx` (cancel preserves, confirm wipes, empty-state skips dialog) + `localData.test.ts` warning text.
 - No on-device E2E (two installs, same account) — requires manual/device verification.
 - No load/soak test on outbox drain with thousands of pending ops.
 
