@@ -7,13 +7,13 @@
 
 ## 1. Repository identity
 
-| Item         | Value                                                                    |
-| ------------ | ------------------------------------------------------------------------ |
-| Name         | `lifepilot-api`                                                          |
-| Type         | Laravel API-only application (no frontend assets, no Blade views needed) |
-| Local path   | `D:\wamp64\www\lifepilot\lifepilot-api` (sibling of `lifepilot-mobile`)  |
-| Remote       | **TBD — product owner must create/provide.** Do not fabricate.           |
-| Independence | Independently deployable; mobile works fully with sync disabled.         |
+| Item         | Value                                                                           |
+| ------------ | ------------------------------------------------------------------------------- |
+| Name         | `lifepilot-api`                                                                 |
+| Type         | Laravel API-only application (no frontend assets, no Blade views needed)        |
+| Local path   | `D:\wamp64\www\lifepilot\lifepilot-api` (sibling of `lifepilot-mobile`)         |
+| Remote       | `https://github.com/harrisonmuhoro/lifepilot-api` (private, created 2026-12-04) |
+| Independence | Independently deployable; mobile works fully with sync disabled.                |
 
 ## 2. Observed local state (verified, not aspirational)
 
@@ -96,7 +96,7 @@ Seed/dev user: create via `POST /api/v1/auth/register` or `php artisan tinker` �
 
 ## 7. Open items requiring owner input
 
-1. Git remote URL + visibility (GitHub org/personal, private recommended).
+1. ~~Git remote URL + visibility~~ — resolved: private repo `harrisonmuhoro/lifepilot-api` created; Phase 3 work is on `feature/phase-3-sync` (PR open).
 2. Production hosting target and MySQL provisioning.
 3. Token TTL confirmation (spec proposes access 15 min / refresh 30 days).
 4. Whether a staging environment is needed before mobile release.
