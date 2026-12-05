@@ -29,21 +29,21 @@ LifePilot is an Android-first personal productivity and finance application buil
 
 ## Technology stack
 
-| Area | Technology |
-|---|---|
-| Mobile | React Native, Expo SDK 58 |
-| Language | TypeScript |
-| Navigation | Expo Router |
-| Local database | Expo SQLite |
-| Client state | Zustand |
-| Server cache | TanStack Query |
-| HTTP | Axios |
-| Validation and forms | Zod, React Hook Form |
-| Secure storage | Expo SecureStore |
-| Icons | Lucide React Native |
-| Testing | Jest, Expo Jest, React Native Testing Library |
-| CI | GitHub Actions |
-| Planned server | Laravel REST API |
+| Area                 | Technology                                    |
+| -------------------- | --------------------------------------------- |
+| Mobile               | React Native, Expo SDK 58                     |
+| Language             | TypeScript                                    |
+| Navigation           | Expo Router                                   |
+| Local database       | Expo SQLite                                   |
+| Client state         | Zustand                                       |
+| Server cache         | TanStack Query                                |
+| HTTP                 | Axios                                         |
+| Validation and forms | Zod, React Hook Form                          |
+| Secure storage       | Expo SecureStore                              |
+| Icons                | Lucide React Native                           |
+| Testing              | Jest, Expo Jest, React Native Testing Library |
+| CI                   | GitHub Actions                                |
+| Planned server       | Laravel REST API                              |
 
 ## Architecture notes
 
@@ -142,26 +142,26 @@ For additional emulator setup, environment configuration, database migration gui
 
 Run these from the repository root:
 
-| Command | Purpose |
-|---|---|
-| npm run typecheck | TypeScript validation |
-| npm run lint | ESLint |
-| npm run format:check | Prettier verification |
-| npm run format | Apply Prettier formatting |
-| npm test | Run Jest tests |
-| npm run test:ci | Run tests in CI mode with coverage |
+| Command              | Purpose                            |
+| -------------------- | ---------------------------------- |
+| npm run typecheck    | TypeScript validation              |
+| npm run lint         | ESLint                             |
+| npm run format:check | Prettier verification              |
+| npm run format       | Apply Prettier formatting          |
+| npm test             | Run Jest tests                     |
+| npm run test:ci      | Run tests in CI mode with coverage |
 
 GitHub Actions runs dependency installation, type checking, linting, formatting verification, and the CI test suite on pushes and pull requests targeting main or master.
 
 ## Roadmap
 
-| Workstream | Status |
-|---|---|
-| Mobile foundation, navigation, theming, SQLite migrations, API and secure-storage foundations | Implemented |
-| Local task planner and task lifecycle | Implemented; continue verification and refinement |
-| Finance transactions, monthly summaries, budgets, savings targets, and currency handling | Implemented; continue verification and refinement |
-| Complete background synchronization and conflict resolution with the Laravel API | In progress / not complete |
-| Meaningful Insights and analytics | Planned; current screen is a placeholder |
+| Workstream                                                                                    | Status                                            |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Mobile foundation, navigation, theming, SQLite migrations, API and secure-storage foundations | Implemented                                       |
+| Local task planner and task lifecycle                                                         | Implemented; continue verification and refinement |
+| Finance transactions, monthly summaries, budgets, savings targets, and currency handling      | Implemented; continue verification and refinement |
+| Complete background synchronization and conflict resolution with the Laravel API              | In progress / not complete                        |
+| Meaningful Insights and analytics                                                             | Planned; current screen is a placeholder          |
 
 The roadmap describes implementation status at a high level. Check the repository’s current issues and phase specifications for the authoritative scope and acceptance criteria.
 
