@@ -169,6 +169,37 @@ describe('SyncOutboxRepository', () => {
     });
   });
 
+  describe('countSyncablePending / countDeferredPending (D2 scope split)', () => {
+    it('countSyncablePending only counts task/transaction rows', async () => {
+      const repository = new SyncOutboxRepository(mockDb);
+      await repository.countSyncablePending();
+
+      const selectCall = (mockDb.getFirstAsync as jest.Mock).mock.calls[0];
+      const sql = selectCall?.[0] as string;
+      expect(sql).toContain("entity_type IN ('task', 'transaction')");
+      expect(sql).toContain("status IN ('pending', 'in_progress', 'failed')");
+    });
+
+    it('countDeferredPending excludes task/transaction rows', async () => {
+      const repository = new SyncOutboxRepository(mockDb);
+      await repository.countDeferredPending();
+
+      const selectCall = (mockDb.getFirstAsync as jest.Mock).mock.calls[0];
+      const sql = selectCall?.[0] as string;
+      expect(sql).toContain("entity_type NOT IN ('task', 'transaction')");
+      expect(sql).toContain("status IN ('pending', 'in_progress', 'failed')");
+    });
+
+    it('countUnsynced counts every non-terminal row regardless of type', async () => {
+      const repository = new SyncOutboxRepository(mockDb);
+      await repository.countUnsynced();
+
+      const selectCall = (mockDb.getFirstAsync as jest.Mock).mock.calls[0];
+      const sql = selectCall?.[0] as string;
+      expect(sql).not.toContain('entity_type');
+    });
+  });
+
   describe('countPending', () => {
     it('returns pending count from database query', async () => {
       (mockDb.getFirstAsync as jest.Mock).mockResolvedValueOnce({ count: 7 });

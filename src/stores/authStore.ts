@@ -1,9 +1,34 @@
 import { create } from 'zustand';
 import { secureStorage } from '../services/storage/secureStorage';
 import { UserProfile } from '../services/api/apiTypes';
+import {
+  wipeLocalAccountData,
+  getLocalDataSummary,
+  type LocalDataSummary,
+} from '../services/sync/localData';
+import { useSyncStore } from './syncStore';
+import { useConflictStore } from './conflictStore';
 import { logger } from '../utils/logger';
 
 const TAG = 'AuthStore';
+
+/**
+ * Thrown by login() when the incoming account differs from the account
+ * that owns the local dataset AND local data exists. The caller must
+ * show the D7 warning and retry with `confirmAccountSwitch: true` —
+ * login never wipes unsynced data silently.
+ */
+export class AccountSwitchConfirmationRequired extends Error {
+  constructor(public readonly summary: LocalDataSummary | null) {
+    super('Account switch requires explicit user confirmation');
+    this.name = 'AccountSwitchConfirmationRequired';
+  }
+}
+
+export interface LoginOptions {
+  /** Set only after the user confirmed the D7 data-loss warning. */
+  confirmAccountSwitch?: boolean;
+}
 
 interface AuthState {
   user: UserProfile | null;
@@ -14,7 +39,8 @@ interface AuthState {
   login: (
     token: string,
     user: UserProfile,
-    refreshToken?: string
+    refreshToken?: string,
+    options?: LoginOptions
   ) => Promise<void>;
   enterDemoMode: () => Promise<void>;
   logout: () => Promise<void>;
@@ -29,8 +55,47 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isDemoMode: false,
   isLoading: true,
 
-  login: async (token: string, user: UserProfile, refreshToken?: string) => {
+  login: async (
+    token: string,
+    user: UserProfile,
+    refreshToken?: string,
+    options?: LoginOptions
+  ) => {
     try {
+      // Account switch (D7): a different server user id means the local
+      // dataset belongs to someone else — never mix accounts and never
+      // wipe without explicit confirmation. When local data exists the
+      // caller must retry with confirmAccountSwitch after showing the
+      // warning; when nothing exists locally there is nothing to lose.
+      const previousAccountId = await secureStorage.getAccountId();
+      const newAccountId = user.id;
+      if (previousAccountId && previousAccountId !== newAccountId) {
+        let summary: LocalDataSummary | null = null;
+        let inspectionFailed = false;
+        try {
+          summary = await getLocalDataSummary();
+        } catch (err) {
+          inspectionFailed = true;
+          logger.warn(TAG, 'Could not inspect local data before login', err);
+        }
+        const hasLocalData =
+          inspectionFailed ||
+          (summary !== null &&
+            (summary.domainRows > 0 || summary.unsyncedTotal > 0));
+
+        if (hasLocalData && !options?.confirmAccountSwitch) {
+          throw new AccountSwitchConfirmationRequired(summary);
+        }
+        if (hasLocalData) {
+          logger.warn(
+            TAG,
+            'Account switch confirmed — wiping previous local data'
+          );
+          await wipeLocalAccountData();
+        }
+      }
+      await secureStorage.setAccountId(newAccountId);
+
       await secureStorage.setDemoMode(false);
       await secureStorage.setAuthToken(token);
       if (refreshToken) {
@@ -47,6 +112,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       logger.info(TAG, `User logged in: ${user.email}`);
     } catch (error) {
+      if (error instanceof AccountSwitchConfirmationRequired) {
+        throw error;
+      }
       logger.error(TAG, 'Failed to store credentials on login', error);
       throw error;
     }
@@ -86,6 +154,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: async () => {
     try {
       await secureStorage.clearAuthTokens();
+      // Sync/conflict UI state belongs to the departing session.
+      useSyncStore.getState().setSyncStatus('idle');
+      useSyncStore.getState().setPendingCount(0);
+      useSyncStore.getState().setLocalOnlyCount(0);
+      useConflictStore.getState().reset();
       set({
         user: null,
         token: null,
