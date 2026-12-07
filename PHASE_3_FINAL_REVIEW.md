@@ -10,12 +10,12 @@
 
 ## 1. PR / repository state
 
-| | Mobile PR #15 | API PR #1 |
-|---|---|---|
-| Status | Open, mergeable (`clean`), head `9a667fc` → `main` | Open, mergeable, head `99dbf61` → `master` |
-| Checks | Build & Validate **success**, Devin Review **success**, CodeRabbit skipped — all on `9a667fc` | CodeRabbit **neutral**; no CI test workflow on the repo |
-| Reviews / threads | None | 0 review comments |
-| Local checkout | Real clone @ `main` (`0a27d85`); `phase-3-sync` branch = PR head | Real clone @ `pr1-review` (`99dbf61`), `vendor/` installed, tests run |
+|                   | Mobile PR #15                                                                                 | API PR #1                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Status            | Open, mergeable (`clean`), head `9a667fc` → `main`                                            | Open, mergeable, head `99dbf61` → `master`                            |
+| Checks            | Build & Validate **success**, Devin Review **success**, CodeRabbit skipped — all on `9a667fc` | CodeRabbit **neutral**; no CI test workflow on the repo               |
+| Reviews / threads | None                                                                                          | 0 review comments                                                     |
+| Local checkout    | Real clone @ `main` (`0a27d85`); `phase-3-sync` branch = PR head                              | Real clone @ `pr1-review` (`99dbf61`), `vendor/` installed, tests run |
 
 ## 2. Mobile audit (PR head `9a667fc`)
 
@@ -37,13 +37,13 @@ The real head contains commits absent from the earlier local snapshot (`c075b08 
 
 ### Findings from the stale snapshot — status on real head
 
-| Earlier finding | Status on `99dbf61` |
-|---|---|
-| HIGH: snapshot returned `cursor: '0'` → incremental pull unreachable | **FIXED** — snapshot now returns `SyncEvent::max('id')` high-water mark; covered by `test_pull_snapshot_returns_high_water_cursor_then_incremental` |
-| MEDIUM: idempotency record not atomic with entity write | **PARTIALLY FIXED** — concurrent duplicate now returns stored `duplicate` via PK-race catch; a crash between entity-write commit and `SyncOperation::create` can still produce a spurious conflict on replay (narrow window, LOW residual) |
-| MEDIUM-LOW: refresh reuse detection dead code | **FIXED** — revoked tokens reach reuse detection; `revokeTokenFamily` walks the `replaced_by` chain and revokes live descendants; covered by `test_refresh_rotates_and_reuse_revokes_family` |
-| LOW: no rate limiting | **FIXED** — `throttle:10,1` on login/register, `throttle:30,1` on refresh |
-| LOW: UPDATE payload could carry `deleted_at` | **FIXED** — `deleted_at` excluded from UPDATE attributes; covered by `test_update_cannot_resurrect_a_tombstoned_entity` |
+| Earlier finding                                                      | Status on `99dbf61`                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| HIGH: snapshot returned `cursor: '0'` → incremental pull unreachable | **FIXED** — snapshot now returns `SyncEvent::max('id')` high-water mark; covered by `test_pull_snapshot_returns_high_water_cursor_then_incremental`                                                                                        |
+| MEDIUM: idempotency record not atomic with entity write              | **PARTIALLY FIXED** — concurrent duplicate now returns stored `duplicate` via PK-race catch; a crash between entity-write commit and `SyncOperation::create` can still produce a spurious conflict on replay (narrow window, LOW residual) |
+| MEDIUM-LOW: refresh reuse detection dead code                        | **FIXED** — revoked tokens reach reuse detection; `revokeTokenFamily` walks the `replaced_by` chain and revokes live descendants; covered by `test_refresh_rotates_and_reuse_revokes_family`                                               |
+| LOW: no rate limiting                                                | **FIXED** — `throttle:10,1` on login/register, `throttle:30,1` on refresh                                                                                                                                                                  |
+| LOW: UPDATE payload could carry `deleted_at`                         | **FIXED** — `deleted_at` excluded from UPDATE attributes; covered by `test_update_cannot_resurrect_a_tombstoned_entity`                                                                                                                    |
 
 ### Verified correct on real head
 
@@ -71,31 +71,31 @@ Per-op DB transactions; `lockForUpdate` stale-revision check inside the write tx
 
 ## 5. Verification commands & results
 
-| Command | Result |
-|---|---|
-| `npx tsc --noEmit` (mobile @ `9a667fc`) | Clean |
-| `npx jest --watchAll=false` (mobile @ `9a667fc`) | **556/556 pass**, 35 suites |
+| Command                                                           | Result                                       |
+| ----------------------------------------------------------------- | -------------------------------------------- |
+| `npx tsc --noEmit` (mobile @ `9a667fc`)                           | Clean                                        |
+| `npx jest --watchAll=false` (mobile @ `9a667fc`)                  | **556/556 pass**, 35 suites                  |
 | `php artisan test` (API @ `99dbf61`, PHP 8.4.28, sqlite :memory:) | **13/13 pass** (10 `SyncApiTest` + examples) |
-| `vendor/bin/pint --test` (API @ `99dbf61`) | Passed |
-| CI on mobile `9a667fc` | Build & Validate success |
-| CI on API `99dbf61` | No test workflow; CodeRabbit neutral |
+| `vendor/bin/pint --test` (API @ `99dbf61`)                        | Passed                                       |
+| CI on mobile `9a667fc`                                            | Build & Validate success                     |
+| CI on API `99dbf61`                                               | No test workflow; CodeRabbit neutral         |
 
 ## 6. Device acceptance — NOT executed
 
 Two installs/clean profiles, same test account; second account for isolation. Results table to be completed manually:
 
-| # | Test | Result |
-|---|---|---|
-| 1 | Task create/update A→B | ☐ |
-| 2 | Transaction create/update B→A | ☐ |
-| 3 | Concurrent offline edits → explicit conflict, none lost | ☐ |
-| 4 | Delete propagates as tombstone | ☐ |
-| 5 | Retry/lost response → no double-apply | ☐ |
-| 6 | >500 changes paginate, none skipped/duplicated | ☐ |
-| 7 | Token expiry → refresh, pending ops preserved | ☐ |
-| 8 | Logout/account-switch warnings accurate; cancel preserves | ☐ |
-| 9 | Cross-user isolation | ☐ |
-| 10 | Budgets/savings never uploaded | ☐ |
+| #   | Test                                                      | Result |
+| --- | --------------------------------------------------------- | ------ |
+| 1   | Task create/update A→B                                    | ☐      |
+| 2   | Transaction create/update B→A                             | ☐      |
+| 3   | Concurrent offline edits → explicit conflict, none lost   | ☐      |
+| 4   | Delete propagates as tombstone                            | ☐      |
+| 5   | Retry/lost response → no double-apply                     | ☐      |
+| 6   | >500 changes paginate, none skipped/duplicated            | ☐      |
+| 7   | Token expiry → refresh, pending ops preserved             | ☐      |
+| 8   | Logout/account-switch warnings accurate; cancel preserves | ☐      |
+| 9   | Cross-user isolation                                      | ☐      |
+| 10  | Budgets/savings never uploaded                            | ☐      |
 
 ## 7. Decision: **READY FOR REVIEW — pending device acceptance only**
 
