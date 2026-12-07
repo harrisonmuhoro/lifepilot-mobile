@@ -1,10 +1,10 @@
 # Phase 3 — Final Review, Gap Closure Audit
 
-**Date:** 2026-12-07
-**Scope:** Mobile PR [#15](https://github.com/harrisonmuhoro/lifepilot-mobile/pull/15) (`9a667fc`) and API PR [#1](https://github.com/harrisonmuhoro/lifepilot-api/pull/1) (reported head `99dbf61`, private repo).
+**Date:** 2026-12-07 (revised after authenticated access to `lifepilot-api`)
+**Scope:** Mobile PR [#15](https://github.com/harrisonmuhoro/lifepilot-mobile/pull/15) (`9a667fc`) and API PR [#1](https://github.com/harrisonmuhoro/lifepilot-api/pull/1) (`99dbf61`, private repo — audited from the real PR head).
 **Contract:** `PHASE_3_SYNC_SPEC.md` (approved decisions D1–D8). Phase 3 scope = tasks + transactions only; budgets/savings/contributions remain local-only.
 
-> **Evidence note:** the local `lifepilot-mobile` checkout was a stale pre-Phase-3 snapshot, so all mobile verification below was performed against a clean extraction of the exact PR-head commit `9a667fc`. The local `lifepilot-api` checkout has no git metadata, no `vendor/`, and no PHP/Composer toolchain — the API audit is of that local snapshot only and **could not be verified against the real PR head**.
+> **Evidence note:** the local `lifepilot-mobile` checkout was initially a stale pre-Phase-3 snapshot; it has since been converted in place to a real clone of `main` (`0a27d85`) with local branch `phase-3-sync` at the PR head. All mobile verification was performed against the exact PR-head commit `9a667fc`. The `lifepilot-api` directory is now a real clone of the private repo; the API audit below was performed on the actual PR head `99dbf61` (`pr1-review` branch) and its test suite was executed locally.
 
 ---
 
@@ -12,10 +12,10 @@
 
 | | Mobile PR #15 | API PR #1 |
 |---|---|---|
-| Status | Open, mergeable (`clean`), head `9a667fc` → `main` | Open (per prior check); could not re-verify — repo is private |
-| Checks | Build & Validate **success**, Devin Review **success**, CodeRabbit skipped — all on `9a667fc` | Unverified |
-| Reviews / threads | None | Unverified |
-| Local copy | Stale pre-Phase-3 snapshot (no `.git`, no sync code) | Has Phase 3 code but **no `tests/Feature/SyncApiTest.php`**; cannot confirm it matches head `99dbf61` |
+| Status | Open, mergeable (`clean`), head `9a667fc` → `main` | Open, mergeable, head `99dbf61` → `master` |
+| Checks | Build & Validate **success**, Devin Review **success**, CodeRabbit skipped — all on `9a667fc` | CodeRabbit **neutral**; no CI test workflow on the repo |
+| Reviews / threads | None | 0 review comments |
+| Local checkout | Real clone @ `main` (`0a27d85`); `phase-3-sync` branch = PR head | Real clone @ `pr1-review` (`99dbf61`), `vendor/` installed, tests run |
 
 ## 2. Mobile audit (PR head `9a667fc`)
 
@@ -31,57 +31,54 @@ Verified by reading the implementation **and** running the suite — consistent 
 
 **Minor observations (non-blocking):** NetInfo listener fires on any connected-state change (harmless — debounced + single-flight); demo-mode mutations still enqueue outbox rows that could merge into a same-account re-login (edge case).
 
-## 3. API audit — local snapshot only (unverified against PR head)
+## 3. API audit (real PR head `99dbf61` — verified)
 
-### Confirmed defects
+The real head contains commits absent from the earlier local snapshot (`c075b08 fix(sync): close review findings on push/idempotency contract`, `99dbf61` InnoDB fix), including `tests/Feature/SyncApiTest.php` (10 feature tests). Findings below reflect the **actual PR head**, not the stale snapshot.
 
-1. **HIGH — Pull never goes incremental; cursor/pagination/resync path is dead code in production.**
-   `SyncController::pull` returns `'cursor' => '0'` for the snapshot branch. The mobile client stores `response.cursor` verbatim, so its cursor stays `'0'` forever → **every sync is a full unpaginated snapshot** (`snapshot()` ignores `limit`, `has_more` always `false`). Incremental pull, `has_more` paging, and `cursor_invalid` recovery are unreachable; the mobile >500-change test exercises a path the server never triggers; large accounts get unbounded responses.
-   Evidence: `app/Http/Controllers/SyncController.php:47-54`, `app/Services/SyncService.php:201-220`; mobile `src/services/sync/syncEngine.ts:483-484`.
-   Fix direction: return the `sync_events` high-water mark as the snapshot cursor, captured consistently with the snapshot read (first read inside a `DB::transaction`, ideally a locking read on the max row).
+### Findings from the stale snapshot — status on real head
 
-2. **MEDIUM — Idempotency record is not atomic with the entity write (spec §2 violation).**
-   `SyncService::processOperation` checks `SyncOperation` before `DB::transaction` and inserts it after commit. A crash in the window → replay returns conflict instead of `duplicate`; concurrent duplicate pushes can double-apply or 500 the batch.
-   Fix direction: check + insert `SyncOperation` inside the entity-write transaction; catch the PK race and return the stored result.
+| Earlier finding | Status on `99dbf61` |
+|---|---|
+| HIGH: snapshot returned `cursor: '0'` → incremental pull unreachable | **FIXED** — snapshot now returns `SyncEvent::max('id')` high-water mark; covered by `test_pull_snapshot_returns_high_water_cursor_then_incremental` |
+| MEDIUM: idempotency record not atomic with entity write | **PARTIALLY FIXED** — concurrent duplicate now returns stored `duplicate` via PK-race catch; a crash between entity-write commit and `SyncOperation::create` can still produce a spurious conflict on replay (narrow window, LOW residual) |
+| MEDIUM-LOW: refresh reuse detection dead code | **FIXED** — revoked tokens reach reuse detection; `revokeTokenFamily` walks the `replaced_by` chain and revokes live descendants; covered by `test_refresh_rotates_and_reuse_revokes_family` |
+| LOW: no rate limiting | **FIXED** — `throttle:10,1` on login/register, `throttle:30,1` on refresh |
+| LOW: UPDATE payload could carry `deleted_at` | **FIXED** — `deleted_at` excluded from UPDATE attributes; covered by `test_update_cannot_resurrect_a_tombstoned_entity` |
 
-3. **MEDIUM-LOW — Refresh-token reuse detection is dead code.**
-   `AuthController::refresh` rejects revoked tokens before the reuse check, so the "reuse revokes whole family" branch is unreachable. Reuse still returns 401, but the spec'd family revocation never runs.
+### Verified correct on real head
 
-### Lower-severity observations
+Per-op DB transactions; `lockForUpdate` stale-revision check inside the write tx; `user_id` scoping on all entity/event queries; revision+1 semantics; tombstones; pull `limit+1`/`has_more`; cursor-ahead→409; refresh rotation + family revocation; logout revocation; routes under `/api/v1` prefix matching the mobile client; Sanctum 15-min access TTL.
 
-- No rate limiting on `/auth/*` or `/sync/*` routes.
-- `expected_revision` `min:1` validation 422s the **whole batch** for one malformed op → client retries forever.
-- CREATE trusts client-sent `created_at`/`updated_at`/`deleted_at`.
-- Cross-user entity access returns `not_found` (not spec's `forbidden`) — arguably better privacy-wise; confirm intent.
+### Remaining minor observations (non-blocking)
 
-### Verified correct
-
-Per-op DB transactions; `lockForUpdate` stale-revision check inside the write tx; `user_id` scoping on all entity/event queries; revision+1 semantics; tombstones via `deleted_at`; pull `limit+1`/`has_more`; cursor-ahead→409; refresh rotation; logout revocation; Sanctum 15-min access TTL.
-
-### Unverified claims
-
-`tests/Feature/SyncApiTest.php` (claimed 12 tests) is **absent from the local snapshot**; `php artisan test` could not be run (no Composer/vendor). Cross-user isolation, duplicate ops, competing writes, refresh reuse, and cursor recovery remain unverified until the real PR head is inspected.
+- Whole-batch 422: a single op failing Laravel validation (e.g., `expected_revision: 0`) rejects the entire push request → client retries forever. Per-op `rejected` only covers ops passing validation. Mobile-generated ops are well-formed, so risk is low.
+- CREATE still trusts client-sent `created_at` (server `updated_at`/`deleted_at` handling is safe).
+- Cross-user entity access returns `not_found` — deliberate per `test_cross_user_entity_is_never_revealed` (existence not revealed). Consistent with spec intent.
+- Snapshot high-water mark is read before the snapshot without an enclosing transaction — a sub-millisecond race remains for events committed between the two reads in the worst case; impact is a possibly-stale snapshot row corrected by the next incremental pull (revision guard). Acceptable for Phase 3.
+- Spec §13 says "12 tests"; `SyncApiTest.php` actually contains 10 test methods (13 total suite tests incl. examples). Cosmetic doc drift only.
 
 ## 4. Pagination / logout test-gap discrepancy — resolved
 
 **The spec §13 strike-throughs are accurate; PR #15's Notes section is stale.** Verified on the exact PR head:
 
-- **>500 pagination:** `tests/services/sync/syncEngine.test.ts` — "paginates pull changes beyond the 500-per-page server limit": real SQLite DB, 520 changes across 2 mocked pages; asserts `pull` called twice with `limit=500`, cursor chaining, all 520 applied, final revision 521, cursor `521`. Meaningful mechanism coverage (single entity). **Caveat:** unreachable against the current API per finding 3.1.
+- **>500 pagination:** `tests/services/sync/syncEngine.test.ts` — "paginates pull changes beyond the 500-per-page server limit": real SQLite DB, 520 changes across 2 mocked pages; asserts `pull` called twice with `limit=500`, cursor chaining, all 520 applied, final revision 521, cursor `521`. Meaningful mechanism coverage (single entity). Now genuinely reachable: API snapshot returns a real high-water cursor, so incremental paging engages in production.
 - **Logout dialog:** `tests/components/profileLogout.test.tsx` renders the real `ProfileScreen`, presses Sign Out, asserts `Alert.alert` with the warning; cancel → no wipe/logout; confirm → wipe + `POST /auth/logout` + store logout; empty state → no dialog. `localData.test.ts` verifies warning text distinguishes syncable vs local-only; `authStore.test.ts` (8 tests) covers the account-switch gate.
 - **Verification run:** `npx tsc --noEmit` clean; `npx jest` → **556/556 passed, 35 suites** on `9a667fc` (better-sqlite3 native build unavailable → suite's `node:sqlite` fallback; still real SQLite).
 
 **Suggested PR-body Notes wording:**
 
-> Known test gaps: ~~>500-change pagination, logout-dialog automation~~ — both covered (`syncEngine.test.ts` pagination test; `profileLogout.test.tsx` + `localData.test.ts` + `authStore.test.ts`). **Remaining:** on-device two-client E2E; API-side snapshot-cursor fix must land before incremental pull/pagination is exercised in production.
+> Known test gaps: ~~>500-change pagination, logout-dialog automation~~ — both covered (`syncEngine.test.ts` pagination test; `profileLogout.test.tsx` + `localData.test.ts` + `authStore.test.ts`). **Remaining:** on-device two-client E2E.
 
 ## 5. Verification commands & results
 
 | Command | Result |
 |---|---|
-| `npx tsc --noEmit` (PR head `9a667fc`) | Clean |
-| `npx jest --watchAll=false` | 556/556 pass, 35 suites |
-| `php artisan test` | **Not run** — no Composer/vendor/PHP toolchain |
-| CI on `9a667fc` | Build & Validate success |
+| `npx tsc --noEmit` (mobile @ `9a667fc`) | Clean |
+| `npx jest --watchAll=false` (mobile @ `9a667fc`) | **556/556 pass**, 35 suites |
+| `php artisan test` (API @ `99dbf61`, PHP 8.4.28, sqlite :memory:) | **13/13 pass** (10 `SyncApiTest` + examples) |
+| `vendor/bin/pint --test` (API @ `99dbf61`) | Passed |
+| CI on mobile `9a667fc` | Build & Validate success |
+| CI on API `99dbf61` | No test workflow; CodeRabbit neutral |
 
 ## 6. Device acceptance — NOT executed
 
@@ -94,14 +91,14 @@ Two installs/clean profiles, same test account; second account for isolation. Re
 | 3 | Concurrent offline edits → explicit conflict, none lost | ☐ |
 | 4 | Delete propagates as tombstone | ☐ |
 | 5 | Retry/lost response → no double-apply | ☐ |
-| 6 | >500 changes paginate, none skipped/duplicated | ☐ — will exercise snapshot path until API fix lands |
+| 6 | >500 changes paginate, none skipped/duplicated | ☐ |
 | 7 | Token expiry → refresh, pending ops preserved | ☐ |
 | 8 | Logout/account-switch warnings accurate; cancel preserves | ☐ |
 | 9 | Cross-user isolation | ☐ |
 | 10 | Budgets/savings never uploaded | ☐ |
 
-## 7. Decision: BLOCKED
+## 7. Decision: **READY FOR REVIEW — pending device acceptance only**
 
-- **Mobile PR #15:** code and tests verified — ready pending the API gate and device acceptance.
-- **API PR #1:** blocked on (a) verifying the real PR head contains `SyncApiTest.php` with passing tests, and (b) fixing the snapshot-cursor defect — without it, incremental sync, pagination, cursor recovery, and acceptance tests #3/#6/#9 cannot genuinely pass.
-- Next step requires GitHub authentication for the private `lifepilot-api` repo, or authorization to patch the local API copy for manual commit.
+- **API PR #1:** all previously suspected defects verified fixed on the real head; 13/13 tests pass; Pint clean. Remaining items are minor/non-blocking.
+- **Mobile PR #15:** code and tests verified; ready pending API merge order and device acceptance.
+- **Remaining gate:** the 10-step two-client device acceptance (§6) has not been executed — it requires physical devices/emulators against a running API. Merge only after it passes, per the Phase 3 acceptance criteria.
