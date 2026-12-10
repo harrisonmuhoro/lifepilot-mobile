@@ -8,16 +8,16 @@
 
 ---
 
-## 1. Merged repository state (verified 2026-12-09)
+## 1. Merged repository state (verified 2026-12-10)
 
-|                   | Mobile `main`                                                                              | API `master`                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| HEAD              | `7c34b02` — docs-only revision of this report                                              | `89261a1`                                                                                                                             |
-| Code-verified SHA | `3f028fc` — all suite/CI results below ran here; `7c34b02` changes only this markdown file | `89261a1` — all suite results below ran here                                                                                          |
-| Merge commits     | `cf518a6` (PR #15 sync engine), `f21ab97` (PR #16 report)                                  | `33c7885` (PR #1 sync API)                                                                                                            |
-| Post-merge fixes  | —                                                                                          | `fe2f7bc` refresh-rotation atomicity, `8f46c48` atomic idempotency + txn validation, `9a6b896` Fix-3 gaps, `89261a1` acceptance tests |
-| Working tree      | Clean, matches `origin/main`                                                               | Clean, matches `origin/master`                                                                                                        |
-| CI                | GitHub Actions **success** on `3f028fc` and `7c34b02` (run #76)                            | **No CI workflow configured** — local suite is the only gate                                                                          |
+|                   | Mobile `main`                                                                                             | API `master`                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| HEAD              | `c6ac323` — docs-only: added device acceptance checklist                                                  | `89261a1`                                                                                                                             |
+| Code-verified SHA | `3f028fc` — all suite/CI results below ran here; `7c34b02` and `c6ac323` are docs-only markdown revisions | `89261a1` — all suite results below ran here                                                                                          |
+| Merge commits     | `cf518a6` (PR #15 sync engine), `f21ab97` (PR #16 report)                                                 | `33c7885` (PR #1 sync API)                                                                                                            |
+| Post-merge fixes  | —                                                                                                         | `fe2f7bc` refresh-rotation atomicity, `8f46c48` atomic idempotency + txn validation, `9a6b896` Fix-3 gaps, `89261a1` acceptance tests |
+| Working tree      | Clean, matches `origin/main`                                                                              | Clean, matches `origin/master`                                                                                                        |
+| CI                | GitHub Actions **success** on `3f028fc`, `7c34b02`, and `c6ac323` (run #76)                               | **No CI workflow configured** — local suite is the only gate                                                                          |
 
 ## 2. Mobile verification (executed on `main` @ `3f028fc`)
 
