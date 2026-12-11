@@ -45,5 +45,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ? Number(process.env.EXPO_PUBLIC_API_TIMEOUT)
       : 15000,
     environment: process.env.EXPO_PUBLIC_ENV ?? 'development',
+    eas: {
+      projectId: '417495f4-db6d-48de-a964-8a4879b8ccb5',
+    },
   },
 });
