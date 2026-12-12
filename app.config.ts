@@ -35,6 +35,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         imageWidth: 100,
       },
     ],
+    'expo-updates',
   ],
   experiments: {
     typedRoutes: true,
