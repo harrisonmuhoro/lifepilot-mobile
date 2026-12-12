@@ -41,7 +41,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     typedRoutes: true,
   },
   extra: {
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://api.lifepilot.app/v1',
+    apiUrl:
+      process.env.EXPO_PUBLIC_API_URL ??
+      (process.env.EXPO_PUBLIC_ENV === 'production'
+        ? 'https://api.lifepilot.app/v1'
+        : 'http://10.0.2.2:8000/api/v1'),
     apiTimeout: process.env.EXPO_PUBLIC_API_TIMEOUT
       ? Number(process.env.EXPO_PUBLIC_API_TIMEOUT)
       : 15000,
