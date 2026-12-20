@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "466036290690",
+    "project_id": "lifepilot-cd5b7",
+    "storage_bucket": "lifepilot-cd5b7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:466036290690:android:93d4023cbc1cbdf3e7709b",
+        "android_client_info": {
+          "package_name": "com.lifepilot.mobile"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyBTpwbipiYcj7TUUVpusbU6Hl6mRnV-l1I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
